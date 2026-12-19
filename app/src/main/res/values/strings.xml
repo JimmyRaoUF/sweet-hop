@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Sweet Hop</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_replay">Replay</string>
+    <string name="cd_next_level">Next level</string>
+    <string name="cd_home">Home</string>
+    <string name="cd_mute">Mute sounds</string>
+    <string name="cd_unmute">Unmute sounds</string>
+    <string name="cd_character_gingerbread">Gingerbread cookie</string>
+    <string name="cd_character_donut">Purple-frosted donut</string>
+    <string name="cd_character_piglet">Pink piglet in red dress</string>
+    <string name="cd_character_cupcake">Berry cupcake</string>
+    <string name="cd_topping_sprinkles">Purple sprinkles</string>
+    <string name="cd_topping_strawberry">Strawberry</string>
+    <string name="cd_topping_star">Star candy</string>
+    <string name="cd_topping_drizzle">Icing drizzle</string>
+    <string name="cd_level_one">Level 1</string>
+    <string name="cd_level_two">Level 2</string>
+    <string name="cd_level_three">Level 3</string>
+    <string name="cd_respawn">Bounce back to start</string>
+    <string name="cd_game_world">Sweet Hop bakery obstacle course</string>
+    <string name="cd_stars_collected">Stars collected</string>
+    <string name="title_sweet_hop">Sweet Hop</string>
+    <string name="label_pick_friend">Pick a friend</string>
+    <string name="label_pick_toppings">Toppings</string>
+    <string name="label_go">Go!</string>
+    <string name="label_bake">Bake!</string>
+    <string name="cd_next_customer">Next customer</string>
+    <string name="cd_room_progress">Bakery factory progress</string>
+</resources>
