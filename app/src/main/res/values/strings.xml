@@ -27,4 +27,7 @@
     <string name="label_bake">Bake!</string>
     <string name="cd_next_customer">Next customer</string>
     <string name="cd_room_progress">Bakery factory progress</string>
+    <string name="cd_restart_level">Restart level</string>
+    <string name="cd_help_hint">Show hint</string>
+    <string name="cd_magic_rescue">Magic cloud rescue</string>
 </resources>

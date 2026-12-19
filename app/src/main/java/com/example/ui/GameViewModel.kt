@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.lifecycle.ViewModel
+import com.example.audio.BgmManager
 import com.example.audio.SoundManager
 import com.example.game.BakeStage
 import com.example.game.CharacterType
@@ -36,6 +37,7 @@ data class GameUiState(
 
 class GameViewModel : ViewModel() {
     val soundManager = SoundManager()
+    val bgmManager = BgmManager()
     val engine = GameEngine(soundManager)
 
     private val _uiState = MutableStateFlow(GameUiState())
@@ -119,12 +121,24 @@ class GameViewModel : ViewModel() {
         engine.resetCharacterToCheckpoint(playSound = true)
     }
 
+    fun restartLevel() {
+        engine.restartLevelFromStart()
+        _uiState.update { it.copy(starsCollected = 0) }
+    }
+
+    fun triggerHelpOrRescue() {
+        engine.triggerSmartHelp()
+    }
+
     fun toggleMute() {
         soundManager.toggleMute()
-        _uiState.update { it.copy(isMuted = soundManager.isMuted.value) }
+        val muted = soundManager.isMuted.value
+        bgmManager.setMuted(muted)
+        _uiState.update { it.copy(isMuted = muted) }
     }
 
     override fun onCleared() {
+        bgmManager.release()
         soundManager.release()
         super.onCleared()
     }

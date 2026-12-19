@@ -62,8 +62,14 @@ class SoundManager {
         OVEN_TICK,
         OVEN_DING,
         CONVEYOR_FLIP,
+        SEESAW_CLACK,
         PLUNGER_LAUNCH,
-        WHEEL_CHIME
+        WHEEL_CHIME,
+        ELEVATOR_DING,
+        BITE_1,
+        BITE_2,
+        BITE_3,
+        YUMMY_GIGGLE
     }
 
     private val tracks = mutableMapOf<SoundId, AudioTrack>()
@@ -128,8 +134,19 @@ class SoundManager {
     fun playOvenTick() = play(SoundId.OVEN_TICK)
     fun playOvenDing() = play(SoundId.OVEN_DING)
     fun playConveyorFlip() = play(SoundId.CONVEYOR_FLIP)
+    fun playSeesawClack() = play(SoundId.SEESAW_CLACK)
     fun playPlungerLaunch() = play(SoundId.PLUNGER_LAUNCH)
     fun playWheelChime() = play(SoundId.WHEEL_CHIME)
+    fun playElevatorDing() = play(SoundId.ELEVATOR_DING)
+    fun playEatBite(biteIndex: Int) {
+        val id = when (biteIndex.coerceIn(0, 2)) {
+            0 -> SoundId.BITE_1
+            1 -> SoundId.BITE_2
+            else -> SoundId.BITE_3
+        }
+        play(id)
+    }
+    fun playYummyGiggle() = play(SoundId.YUMMY_GIGGLE)
 
     fun release() {
         released = true
@@ -165,27 +182,23 @@ class SoundManager {
             SoundId.BOUNCE_2 to synthMarimbaBoing(noteHz = 587.33, startHz = 220.0, endHz = 494.0, volume = 0.52),
             SoundId.BOUNCE_3 to synthMarimbaBoing(noteHz = 659.25, startHz = 248.0, endHz = 555.0, volume = 0.54),
             SoundId.BOUNCE_4 to synthMarimbaBoing(noteHz = 783.99, startHz = 290.0, endHz = 660.0, volume = 0.56),
-            SoundId.BUMPER to synthBoing(durationMs = 210, startHz = 300.0, endHz = 510.0, wobbleHz = 26.0, volume = 0.45),
-            SoundId.BUTTON_CLICK to synthSequence(
-                listOf(
-                    Tone(freq = 520.0, startMs = 0, durMs = 55, volume = 0.46, harmonic = 0.25),
-                    Tone(freq = 780.0, startMs = 35, durMs = 110, volume = 0.36, harmonic = 0.35)
-                )
-            ),
+            // Jelly boing + bright musical pluck for bumper balls
+            SoundId.BUMPER to synthBumperJellyPluck(),
+            // Crisp physical arcade button click + soft pneumatic air-slide whoosh
+            SoundId.BUTTON_CLICK to synthButtonWithPneumaticSlide(),
             // Ascending bright xylophone/marimba star chimes (C5 -> E5 -> G5 -> C6)
             SoundId.STAR_1 to synthMarimbaChime(freq = 523.25, durationMs = 320, volume = 0.52),
             SoundId.STAR_2 to synthMarimbaChime(freq = 659.25, durationMs = 320, volume = 0.54),
             SoundId.STAR_3 to synthMarimbaChime(freq = 783.99, durationMs = 340, volume = 0.55),
             SoundId.STAR_4 to synthMarimbaChime(freq = 1046.50, durationMs = 390, volume = 0.56),
-            SoundId.ELEVATOR_UP to synthSweep(durationMs = 380, startHz = 260.0, endHz = 450.0, volume = 0.28),
-            SoundId.ELEVATOR_DOWN to synthSweep(durationMs = 380, startHz = 430.0, endHz = 240.0, volume = 0.28),
-            SoundId.CRANE_GRAB to synthSequence(
-                listOf(
-                    Tone(freq = 420.0, startMs = 0, durMs = 60, volume = 0.38, harmonic = 0.15),
-                    Tone(freq = 630.0, startMs = 55, durMs = 90, volume = 0.42, harmonic = 0.22)
-                )
-            ),
-            SoundId.CRANE_DROP to synthSweep(durationMs = 200, startHz = 620.0, endHz = 280.0, volume = 0.38),
+            // Gentle gliding hum for elevator lift
+            SoundId.ELEVATOR_UP to synthElevatorGlideHum(goingUp = true),
+            SoundId.ELEVATOR_DOWN to synthElevatorGlideHum(goingUp = false),
+            // Soft warm arrival ding when elevator reaches destination
+            SoundId.ELEVATOR_DING to synthMarimbaChime(freq = 1174.66, durationMs = 340, volume = 0.42),
+            // Mechanical latch click on grab + soft release pop for overhead claw crane
+            SoundId.CRANE_GRAB to synthCraneLatchClick(),
+            SoundId.CRANE_DROP to synthCraneReleasePop(),
             SoundId.GIGGLE to synthSequence(
                 listOf(
                     Tone(freq = 660.0, startMs = 0, durMs = 70, volume = 0.38, harmonic = 0.25),
@@ -204,7 +217,8 @@ class SoundManager {
                     Tone(freq = 1567.98, startMs = 530, durMs = 450, volume = 0.30, harmonic = 0.22)
                 )
             ),
-            SoundId.TOPPING_POP to synthBoing(durationMs = 120, startHz = 380.0, endHz = 780.0, wobbleHz = 0.0, volume = 0.42),
+            // Twinkling sugar-shaker chimes for Sprinkle & Topping Carousel
+            SoundId.TOPPING_POP to synthSugarShakerChimes(),
             SoundId.UI_TAP to synthMarimbaChime(freq = 587.33, durationMs = 120, volume = 0.34),
             SoundId.CUSTOMER_WAVE to synthSequence(
                 listOf(
@@ -213,14 +227,10 @@ class SoundManager {
                 )
             ),
             SoundId.CHUTE_DROP to synthSweep(durationMs = 480, startHz = 780.0, endHz = 210.0, volume = 0.36),
-            SoundId.PIPE_WHOOSH to synthSlidingAirWhoosh(durationMs = 820, volume = 0.46),
-            SoundId.FROSTING_SPLASH to synthSequence(
-                listOf(
-                    Tone(freq = 415.0, startMs = 0, durMs = 75, volume = 0.34, harmonic = 0.18),
-                    Tone(freq = 560.0, startMs = 50, durMs = 85, volume = 0.38, harmonic = 0.24),
-                    Tone(freq = 840.0, startMs = 105, durMs = 140, volume = 0.40, harmonic = 0.30)
-                )
-            ),
+            // Airy suction whoosh + star-chime flourish for Pneumatic Vacuum Pipes
+            SoundId.PIPE_WHOOSH to synthPipeWhooshWithFlourish(),
+            // Creamy squish/pop for Frosting Dispenser
+            SoundId.FROSTING_SPLASH to synthCreamySquishPop(),
             SoundId.COIN_1 to synthMarimbaChime(freq = 1174.66, durationMs = 230, volume = 0.46), // D6
             SoundId.COIN_2 to synthMarimbaChime(freq = 1396.91, durationMs = 230, volume = 0.48), // F6
             SoundId.COIN_3 to synthMarimbaChime(freq = 1760.00, durationMs = 280, volume = 0.50), // A6
@@ -228,14 +238,19 @@ class SoundManager {
             SoundId.RECEIPT_ZIP to synthWhoosh(durationMs = 240, volume = 0.24),
             SoundId.OVEN_TICK to synthOvenTick(),
             SoundId.OVEN_DING to synthToasterDing(),
-            SoundId.CONVEYOR_FLIP to synthSequence(
-                listOf(
-                    Tone(freq = 320.0, startMs = 0, durMs = 55, volume = 0.4, harmonic = 0.2),
-                    Tone(freq = 480.0, startMs = 40, durMs = 80, volume = 0.38, harmonic = 0.24)
-                )
-            ),
-            SoundId.PLUNGER_LAUNCH to synthMarimbaBoing(noteHz = 698.46, startHz = 160.0, endHz = 660.0, volume = 0.58),
-            SoundId.WHEEL_CHIME to synthMarimbaChime(freq = 880.0, durationMs = 280, volume = 0.42)
+            // Short playful gear-whir & pitch flip for Reversible Conveyor Belt
+            SoundId.CONVEYOR_FLIP to synthConveyorGearWhir(),
+            // Warm wooden tip-clack for Cookie Seesaw Bridge
+            SoundId.SEESAW_CLACK to synthWoodenTipClack(),
+            // Bouncy cartoon "boing" pitch sweep for Spring Launcher
+            SoundId.PLUNGER_LAUNCH to synthBoing(durationMs = 380, startHz = 155.0, endHz = 760.0, wobbleHz = 22.0, volume = 0.58),
+            // Sparkling wind-chime arpeggio for Ferris Wheel
+            SoundId.WHEEL_CHIME to synthWindChimeArpeggio(),
+            // Crisp crunchy bite SFX ("crunch-munch-munch") + happy rising "yummy!" giggle chime
+            SoundId.BITE_1 to synthCrunchyBite(pitchMul = 1.0, seed = 101),
+            SoundId.BITE_2 to synthCrunchyBite(pitchMul = 1.12, seed = 202),
+            SoundId.BITE_3 to synthCrunchyBite(pitchMul = 1.24, seed = 303),
+            SoundId.YUMMY_GIGGLE to synthYummyGiggle()
         )
 
         generated.forEach { (id, samples) ->
@@ -538,6 +553,293 @@ class SoundManager {
         val out = ShortArray(count)
         for (i in 0 until count) {
             out[i] = (mix[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthButtonWithPneumaticSlide(): ShortArray {
+        val durationMs = 280
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        val rng = Random(31)
+        var lp = 0.0
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            // Crisp arcade click snap (0..45ms)
+            if (tSec < 0.05) {
+                s += (sin(2.0 * PI * 760.0 * tSec) + 0.4 * sin(2.0 * PI * 1520.0 * tSec)) * exp(-72.0 * tSec) * 0.52
+            }
+            // Bright confirmation pop (30..120ms)
+            if (tSec >= 0.025 && tSec < 0.14) {
+                val u = tSec - 0.025
+                s += sin(2.0 * PI * 980.0 * u) * exp(-28.0 * u) * 0.34
+            }
+            // Soft pneumatic gate/bridge slide whoosh (45..280ms)
+            if (tSec >= 0.045) {
+                val u = (tSec - 0.045) / 0.235
+                val white = rng.nextDouble() * 2.0 - 1.0
+                lp += (0.09 + 0.18 * sin(PI * u)) * (white - lp)
+                s += lp * sin(PI * u) * 0.32
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthConveyorGearWhir(): ShortArray {
+        val durationMs = 240
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val tSec = i.toDouble() / sampleRate
+            // Playful rising-falling gear pitch flip
+            val freq = 260.0 + 280.0 * t + 70.0 * sin(2.0 * PI * 28.0 * tSec)
+            phase += 2.0 * PI * freq / sampleRate
+            val ratchet = 0.65 + 0.35 * sin(2.0 * PI * 22.0 * tSec)
+            val env = sin(PI * t)
+            val s = (sin(phase) + 0.28 * sin(2.0 * phase)) * ratchet * env * 0.42
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthWoodenTipClack(): ShortArray {
+        val durationMs = 190
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            // First warm hollow wood-block tap
+            val tap1 = (sin(2.0 * PI * 420.0 * tSec) + 0.45 * sin(2.0 * PI * 860.0 * tSec)) * exp(-36.0 * tSec) * 0.50
+            s += tap1
+            // Second softer lower wooden settle clack (~65ms later)
+            if (tSec >= 0.065) {
+                val u = tSec - 0.065
+                val tap2 = (sin(2.0 * PI * 315.0 * u) + 0.38 * sin(2.0 * PI * 645.0 * u)) * exp(-34.0 * u) * 0.44
+                s += tap2
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthElevatorGlideHum(goingUp: Boolean): ShortArray {
+        val durationMs = 460
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val f = if (goingUp) 220.0 + 185.0 * t else 405.0 - 185.0 * t
+            phase += 2.0 * PI * f / sampleRate
+            val env = sin(PI * t)
+            val s = (sin(phase) * 0.72 + sin(2.0 * phase) * 0.16 + sin(0.5 * phase) * 0.12) * env * 0.30
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthCraneLatchClick(): ShortArray {
+        val durationMs = 190
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            if (tSec < 0.04) {
+                s += (sin(2.0 * PI * 1240.0 * tSec) + 0.5 * sin(2.0 * PI * 2480.0 * tSec)) * exp(-85.0 * tSec) * 0.44
+            }
+            if (tSec >= 0.045) {
+                val u = tSec - 0.045
+                s += (sin(2.0 * PI * 520.0 * u) + 0.3 * sin(2.0 * PI * 1040.0 * u)) * exp(-26.0 * u) * 0.42
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthCraneReleasePop(): ShortArray {
+        val durationMs = 180
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val f = 680.0 * exp(-2.4 * t) + 190.0
+            phase += 2.0 * PI * f / sampleRate
+            val env = (t / 0.05).coerceAtMost(1.0) * exp(-5.0 * t)
+            val s = sin(phase) * env * 0.44
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthBumperJellyPluck(): ShortArray {
+        val durationMs = 280
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val tSec = i.toDouble() / sampleRate
+            val baseFreq = 260.0 + 240.0 * (1.0 - exp(-5.5 * t))
+            val wobble = 1.0 + 0.16 * sin(2.0 * PI * 24.0 * tSec) * (1.0 - t)
+            phase += 2.0 * PI * baseFreq * wobble / sampleRate
+            val jelly = sin(phase) * (t / 0.04).coerceAtMost(1.0) * (1.0 - t) * (1.0 - t) * 0.48
+            val pluck = (sin(2.0 * PI * 880.0 * tSec) + 0.35 * sin(2.0 * PI * 1760.0 * tSec)) * exp(-10.5 * tSec) * 0.36
+            val s = jelly + pluck
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthCreamySquishPop(): ShortArray {
+        val durationMs = 290
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        val rng = Random(55)
+        var lp = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val tSec = i.toDouble() / sampleRate
+            // Creamy rising soft squish
+            val freq = 240.0 + 520.0 * t * t
+            phase += 2.0 * PI * freq / sampleRate
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += (0.06 + 0.14 * sin(PI * t)) * (white - lp)
+            val squish = (sin(phase) * 0.55 + lp * 0.45) * sin(PI * t) * 0.40
+            // Cute icing bubble pop at ~160ms
+            val pop = if (tSec >= 0.15) {
+                val u = tSec - 0.15
+                sin(2.0 * PI * (680.0 + 420.0 * u * 6.0) * u) * exp(-26.0 * u) * 0.36
+            } else 0.0
+            out[i] = ((squish + pop).coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthSugarShakerChimes(): ShortArray {
+        val durationMs = 420
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        val rng = Random(77)
+        val notes = listOf(1046.50 to 0.0, 1318.51 to 0.055, 1567.98 to 0.11, 2093.00 to 0.165)
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            // Soft twinkling sugar-shaker sparkle dust
+            if (tSec < 0.24) {
+                val shake = (rng.nextDouble() * 2.0 - 1.0) * (0.5 + 0.5 * sin(2.0 * PI * 36.0 * tSec))
+                s += shake * exp(-9.0 * tSec) * 0.12
+            }
+            // High sparkling bell cascade
+            for ((freq, start) in notes) {
+                if (tSec >= start) {
+                    val u = tSec - start
+                    s += (sin(2.0 * PI * freq * u) + 0.25 * sin(2.0 * PI * freq * 2.0 * u)) * exp(-9.5 * u) * 0.22
+                }
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthWindChimeArpeggio(): ShortArray {
+        val durationMs = 520
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        val notes = listOf(783.99 to 0.0, 987.77 to 0.065, 1174.66 to 0.13, 1567.98 to 0.195, 1975.53 to 0.26)
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            for ((freq, start) in notes) {
+                if (tSec >= start) {
+                    val u = tSec - start
+                    val chime = sin(2.0 * PI * freq * u) + 0.30 * sin(2.0 * PI * freq * 2.0 * u) * exp(-5.0 * u)
+                    s += chime * exp(-6.8 * u) * 0.20
+                }
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthPipeWhooshWithFlourish(): ShortArray {
+        val base = synthSlidingAirWhoosh(durationMs = 820, volume = 0.44)
+        val flourishStart = (sampleRate * 540) / 1000
+        val notes = listOf(1046.50 to 0.0, 1318.51 to 0.07, 1567.98 to 0.14)
+        for (i in flourishStart until base.size) {
+            val uTotal = (i - flourishStart).toDouble() / sampleRate
+            var sparkle = 0.0
+            for ((freq, offset) in notes) {
+                if (uTotal >= offset) {
+                    val u = uTotal - offset
+                    sparkle += sin(2.0 * PI * freq * u) * exp(-10.0 * u) * 0.22
+                }
+            }
+            val mixed = base[i] / Short.MAX_VALUE.toDouble() + sparkle
+            base[i] = (mixed.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return base
+    }
+
+    private fun synthCrunchyBite(pitchMul: Double, seed: Int): ShortArray {
+        val durationMs = 210
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        val rng = Random(seed)
+        var last = 0.0
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            // Crisp cookie crunch texture: two short crackly bite bursts
+            for ((start, amp) in listOf(0.0 to 0.48, 0.068 to 0.36)) {
+                if (tSec >= start) {
+                    val u = tSec - start
+                    if (u < 0.07) {
+                        val white = rng.nextDouble() * 2.0 - 1.0
+                        // High-pass edge gives unmistakable crisp cookie crunch
+                        val crisp = white - last * 0.55
+                        last = white
+                        val env = exp(-42.0 * u)
+                        val body = sin(2.0 * PI * (240.0 * pitchMul) * u) * exp(-34.0 * u) * 0.38
+                        s += (crisp * 0.62 + body) * env * amp * 1.4
+                    }
+                }
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun synthYummyGiggle(): ShortArray {
+        val durationMs = 540
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        val notes = listOf(
+            659.25 to 0.0,    // E5
+            783.99 to 0.09,   // G5
+            987.77 to 0.18,   // B5
+            1046.50 to 0.27,  // C6
+            1318.51 to 0.36   // E6 happy "yum-my!" sparkle
+        )
+        for (i in 0 until count) {
+            val tSec = i.toDouble() / sampleRate
+            var s = 0.0
+            for ((freq, start) in notes) {
+                if (tSec >= start) {
+                    val u = tSec - start
+                    val pitchLift = 1.0 + 0.04 * sin(2.0 * PI * 14.0 * u)
+                    val tone = sin(2.0 * PI * freq * pitchLift * u) + 0.28 * sin(2.0 * PI * freq * 2.0 * u) * exp(-6.0 * u)
+                    s += tone * exp(-7.5 * u) * 0.24
+                }
+            }
+            out[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
         }
         return out
     }

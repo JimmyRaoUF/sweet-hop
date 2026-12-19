@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import com.example.ui.theme.CaramelWood
 import com.example.ui.theme.CaramelWoodDark
 import com.example.ui.theme.CocoaInk
@@ -50,29 +51,69 @@ class StationRuntime(val def: StationDef) {
     var pulsePhase: Float = 0f
 }
 
-fun DrawScope.drawStationBack(st: StationRuntime, fallbackFrosting: FrostingColor, time: Float) {
+fun DrawScope.drawStationBack(st: StationRuntime, fallbackFrosting: FrostingColor, time: Float, spriteAtlas: SpriteAtlas? = null) {
     when (st.def.type) {
-        StationType.OVEN -> drawOvenBack(st, time)
+        StationType.OVEN -> drawOvenBack(st, time, spriteAtlas)
         StationType.FROSTING_PRESS -> drawFrostingPressBack(st, fallbackFrosting, time)
         StationType.TOPPING_CAROUSEL -> drawToppingCarouselBack(st, time)
     }
 }
 
-fun DrawScope.drawStationFront(st: StationRuntime, fallbackFrosting: FrostingColor, time: Float) {
+fun DrawScope.drawStationFront(st: StationRuntime, fallbackFrosting: FrostingColor, time: Float, spriteAtlas: SpriteAtlas? = null) {
     when (st.def.type) {
-        StationType.OVEN -> drawOvenFront(st, time)
+        StationType.OVEN -> drawOvenFront(st, time, spriteAtlas)
         StationType.FROSTING_PRESS -> drawFrostingPressFront(st, fallbackFrosting, time)
         StationType.TOPPING_CAROUSEL -> drawToppingCarouselFront(st, time)
     }
 }
 
 // --- 1. BAKING OVEN CHAMBER ---
-private fun DrawScope.drawOvenBack(st: StationRuntime, time: Float) {
+private fun DrawScope.drawOvenBack(st: StationRuntime, time: Float, spriteAtlas: SpriteAtlas?) {
     val x = st.def.x
     val floorY = st.def.floorY
     val w = 186f
     val h = 195f
     val topY = floorY - h
+
+    val ovenSprite = spriteAtlas?.propBakingOven
+    if (ovenSprite != null) {
+        // Soft grounded contact shadow on walnut plank
+        drawOval(Color(0x48201007), Offset(x - 118f, floorY - 14f), Size(236f, 28f))
+
+        // Rising cute steam puffs emitted from the top-right brass chimney!
+        if (st.isHoldingPastry || st.sprayTimer > 0f) {
+            val chimneyX = x + 68f
+            val chimneyTopY = floorY - 216f
+            for (i in 0..4) {
+                val phase = ((time * 1.9f + i * 0.22f) % 1f)
+                val puffY = chimneyTopY - phase * 112f
+                val puffX = chimneyX + sin(time * 3.2f + i * 1.9f) * 16f
+                drawCircle(
+                    color = FrostingWhite.copy(alpha = (1f - phase) * 0.86f),
+                    radius = 12f + phase * 24f,
+                    center = Offset(puffX, puffY)
+                )
+            }
+        }
+
+        // Gentle squash-wiggle while baking inside the 3D clay oven!
+        val wiggle = if (st.isHoldingPastry) sin(time * 22f) else 0f
+        val scaleX = if (st.isHoldingPastry) 1f + wiggle * 0.045f else 1f
+        val scaleY = if (st.isHoldingPastry) 1f - wiggle * 0.045f else 1f
+        val rotDeg = if (st.isHoldingPastry) sin(time * 14f) * 1.8f else 0f
+        rotate(degrees = rotDeg, pivot = Offset(x, floorY)) {
+            scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset(x, floorY)) {
+                drawSpriteFit(
+                    image = ovenSprite,
+                    center = Offset(x, floorY),
+                    maxWidth = 248f,
+                    maxHeight = 248f,
+                    bottomAlignY = floorY + 8f
+                )
+            }
+        }
+        return
+    }
 
     // Soft cast shadow on counter
     drawOval(CocoaInk.copy(alpha = 0.14f), Offset(x - w * 0.56f, floorY - 12f), Size(w * 1.12f, 24f))
@@ -161,10 +202,36 @@ private fun DrawScope.drawOvenBack(st: StationRuntime, time: Float) {
     )
 }
 
-private fun DrawScope.drawOvenFront(st: StationRuntime, time: Float) {
+private fun DrawScope.drawOvenFront(st: StationRuntime, time: Float, spriteAtlas: SpriteAtlas?) {
     val x = st.def.x
     val floorY = st.def.floorY
     val topY = floorY - 195f
+
+    if (spriteAtlas?.propBakingOven != null) {
+        // Warm golden radial glow pulsing gently over the center glass window (no overlaid dial needle!)
+        val pulse = (sin(time * (if (st.isHoldingPastry) 10f else 3f)) + 1f) * 0.5f
+        val glowCenter = Offset(x, floorY - 82f)
+        val glowAlpha = if (st.isHoldingPastry) 0.42f + pulse * 0.28f else 0.14f + pulse * 0.06f
+        val glowRadius = if (st.isHoldingPastry) 78f + pulse * 18f else 52f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFFE57F).copy(alpha = glowAlpha),
+                    Color(0xFFFF9800).copy(alpha = glowAlpha * 0.48f),
+                    Color.Transparent
+                ),
+                center = glowCenter,
+                radius = glowRadius
+            ),
+            radius = glowRadius,
+            center = glowCenter
+        )
+        if (st.completed) {
+            val starPulse = (sin(time * 5f) + 1f) * 0.5f
+            drawCandyStar(Offset(x + 86f, floorY - 178f), 15f + starPulse * 4f, HoneyGold, HoneyGoldDeep)
+        }
+        return
+    }
 
     // Translucent glass oven door that drops down when CLOSED and lifts cleanly when OPEN!
     val shutAmount = 1f - st.doorOpenProgress.coerceIn(0f, 1f)

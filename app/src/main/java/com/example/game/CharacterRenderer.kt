@@ -49,22 +49,146 @@ fun DrawScope.drawBakeryCharacter(
     frosting: FrostingColor = FrostingColor.LAVENDER,
     showFrosting: Boolean = true,
     bakeStage: BakeStage = BakeStage.GOLDEN_BAKED,
-    breathPhase: Float = 0f
+    breathPhase: Float = 0f,
+    spriteAtlas: SpriteAtlas? = null,
+    showContactShadow: Boolean = false
 ) {
     val puffScale = if (bakeStage == BakeStage.GOLDEN_BAKED) 1.0f else 0.90f
     val breath = sin(breathPhase) * 0.025f
+    val claySprite = spriteAtlas?.pastryFor(type, bakeStage)
+
+    if (showContactShadow) {
+        drawOval(
+            color = Color(0x45261308),
+            topLeft = Offset(centerX - radius * 0.72f * squashX, centerY + radius * 0.76f),
+            size = Size(radius * 1.44f * squashX, radius * 0.30f)
+        )
+    }
+
     translate(left = centerX, top = centerY) {
         rotate(degrees = (rotationRad * 180f / PI.toFloat()), pivot = Offset.Zero) {
             scale(scaleX = (squashX - breath) * puffScale, scaleY = (squashY + breath) * puffScale, pivot = Offset.Zero) {
-                when (type) {
-                    CharacterType.GINGERBREAD -> drawGingerbread(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
-                    CharacterType.DONUT -> drawDonut(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
-                    CharacterType.PIGLET -> drawPiglet(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
-                    CharacterType.CUPCAKE -> drawCupcake(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
+                if (claySprite != null) {
+                    // Draw 3D sculpted clay pastry keeping its painted face 100% crisp and clean!
+                    val boxSize = radius * 2.18f
+                    drawSpriteFit(
+                        image = claySprite,
+                        center = Offset.Zero,
+                        maxWidth = boxSize,
+                        maxHeight = boxSize
+                    )
+                    // Non-obscuring translucent glaze shimmer + tiny outer upper-edge drips only
+                    if (showFrosting) {
+                        drawClayGlazeEdgeOverlay(radius, frosting)
+                    }
+                    // Crisp top-arc toppings positioned cleanly above the clay face
+                    if (toppings.isNotEmpty()) {
+                        drawAttachedToppingsForClay(toppings, radius)
+                    }
+                } else {
+                    when (type) {
+                        CharacterType.GINGERBREAD -> drawGingerbread(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
+                        CharacterType.DONUT -> drawDonut(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
+                        CharacterType.PIGLET -> drawPiglet(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
+                        CharacterType.CUPCAKE -> drawCupcake(radius, lookDirX, lookDirY, isBlinking, isExcited, frosting, showFrosting, bakeStage)
+                    }
+                    if (toppings.isNotEmpty()) {
+                        drawAttachedToppings(type, toppings, radius)
+                    }
                 }
-                if (toppings.isNotEmpty()) {
-                    drawAttachedToppings(type, toppings, radius)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawClayGlazeEdgeOverlay(r: Float, frosting: FrostingColor) {
+    // Soft translucent glossy sheen strictly across the upper rim — never covers eyes or mouth!
+    drawArc(
+        brush = Brush.verticalGradient(
+            colors = listOf(frosting.color.copy(alpha = 0.56f), frosting.highlightColor.copy(alpha = 0.24f), Color.Transparent),
+            startY = -r * 1.02f,
+            endY = -r * 0.42f
+        ),
+        startAngle = 205f,
+        sweepAngle = 130f,
+        useCenter = false,
+        topLeft = Offset(-r * 0.84f, -r * 0.94f),
+        size = Size(r * 1.68f, r * 1.12f),
+        style = Stroke(width = r * 0.16f, cap = StrokeCap.Round)
+    )
+    // Bright thin top specular gloss arc
+    drawArc(
+        color = FrostingWhite.copy(alpha = 0.62f),
+        startAngle = 216f,
+        sweepAngle = 56f,
+        useCenter = false,
+        topLeft = Offset(-r * 0.74f, -r * 0.92f),
+        size = Size(r * 1.48f, r * 0.92f),
+        style = Stroke(width = r * 0.065f, cap = StrokeCap.Round)
+    )
+    // Tiny glossy edge drips tucked strictly on the upper outer shoulders
+    val drips = listOf(
+        Triple(-0.62f, -0.56f, 0.12f),
+        Triple(-0.48f, -0.74f, 0.09f),
+        Triple(0.50f, -0.72f, 0.10f),
+        Triple(0.64f, -0.54f, 0.11f)
+    )
+    drips.forEach { (dx, dy, sizeFrac) ->
+        val dr = r * sizeFrac
+        drawOval(
+            color = frosting.color.copy(alpha = 0.78f),
+            topLeft = Offset(dx * r - dr * 0.55f, dy * r - dr * 0.6f),
+            size = Size(dr * 1.1f, dr * 1.65f)
+        )
+        drawCircle(
+            color = FrostingWhite.copy(alpha = 0.72f),
+            radius = dr * 0.24f,
+            center = Offset(dx * r - dr * 0.16f, dy * r - dr * 0.18f)
+        )
+    }
+}
+
+private fun DrawScope.drawAttachedToppingsForClay(toppings: List<ToppingType>, r: Float) {
+    val crownY = -r * 0.90f
+    toppings.forEachIndexed { index, topping ->
+        val xShift = if (toppings.size >= 2) (if (index == 0) -r * 0.30f else r * 0.30f) else 0f
+        when (topping) {
+            ToppingType.PURPLE_SPRINKLES -> {
+                val arcPts = listOf(
+                    Triple(-0.56f, 0.16f, -32f),
+                    Triple(-0.34f, -0.02f, -14f),
+                    Triple(-0.10f, -0.10f, 18f),
+                    Triple(0.14f, -0.08f, -24f),
+                    Triple(0.38f, 0.02f, 28f),
+                    Triple(0.58f, 0.18f, -20f)
+                )
+                arcPts.forEachIndexed { i, (sx, sy, deg) ->
+                    val c = when (i % 3) {
+                        0 -> Color(0xFFB388FF)
+                        1 -> Color(0xFFFF85C0)
+                        else -> HoneyGold
+                    }
+                    rotate(degrees = deg, pivot = Offset(sx * r, crownY + sy * r)) {
+                        drawRoundRect(
+                            color = c,
+                            topLeft = Offset(sx * r - r * 0.095f, crownY + sy * r - r * 0.042f),
+                            size = Size(r * 0.19f, r * 0.084f),
+                            cornerRadius = CornerRadius(r * 0.042f, r * 0.042f)
+                        )
+                    }
                 }
+            }
+            ToppingType.STRAWBERRY -> drawStrawberryTopping(Offset(xShift, crownY - r * 0.06f), r * 0.28f)
+            ToppingType.STAR_CANDY -> drawCandyStar(Offset(xShift, crownY - r * 0.10f), r * 0.24f, HoneyGold, HoneyGoldDeep)
+            ToppingType.WHIPPED_CREAM -> drawWhippedCreamSwirl(Offset(xShift, crownY - r * 0.04f), r * 0.28f)
+            ToppingType.ICING_DRIZZLE -> {
+                val drizzle = Path().apply {
+                    moveTo(-r * 0.54f, crownY + r * 0.16f)
+                    cubicTo(-r * 0.30f, crownY - r * 0.14f, -r * 0.10f, crownY + r * 0.06f, 0f, crownY - r * 0.04f)
+                    cubicTo(r * 0.14f, crownY - r * 0.16f, r * 0.34f, crownY + r * 0.04f, r * 0.56f, crownY + r * 0.14f)
+                }
+                drawPath(drizzle, color = Color(0xFFFFC9DD).copy(alpha = 0.9f), style = Stroke(width = r * 0.11f, cap = StrokeCap.Round))
+                drawPath(drizzle, color = FrostingWhite.copy(alpha = 0.95f), style = Stroke(width = r * 0.06f, cap = StrokeCap.Round))
             }
         }
     }

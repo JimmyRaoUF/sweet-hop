@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import com.example.ui.theme.CaramelWood
 import com.example.ui.theme.CaramelWoodDark
 import com.example.ui.theme.CaramelWoodLight
@@ -38,12 +39,29 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-fun DrawScope.drawFactoryWorld(engine: GameEngine) {
+fun DrawScope.drawFactoryWorld(engine: GameEngine, spriteAtlas: SpriteAtlas? = null) {
     val level = engine.level
     val time = engine.elapsedTime
+    val hasDioramaBackdrop = spriteAtlas?.backdropForLevel(level) != null
 
-    // 1. Multi-room themed storybook layered backdrops with subtle parallax!
-    drawFactoryRooms(level, time, engine.camera.x)
+    // 1. Multi-room backdrops: skip opaque walls when 3D diorama photo backdrop is active!
+    if (!hasDioramaBackdrop) {
+        drawFactoryRooms(level, time, engine.camera.x)
+    } else if (level.theme.isRoyalTheme) {
+        // Extra subtle royal golden sparkles twinkling right inside the Level 5 world space
+        for (i in 0..14) {
+            val sx = 160f + ((i * 251f + sin(time * 0.45f + i) * 34f) % (level.worldWidth - 320f))
+            val sy = 420f + ((i * 137f + cos(time * 0.55f + i * 1.4f) * 28f) % 520f)
+            val twinkle = (sin(time * 3.1f + i * 1.7f) + 1f) * 0.5f
+            drawCandyStar(
+                Offset(sx, sy),
+                7f + twinkle * 7f,
+                HoneyGold.copy(alpha = 0.28f + twinkle * 0.52f),
+                FrostingWhite.copy(alpha = 0.22f + twinkle * 0.36f),
+                time * 24f + i * 32f
+            )
+        }
+    }
 
     // 2. Entry glass baking chute descending into Room 1
     drawEntryGlassChute(level.entryChuteX, level.entryChuteTopY, level.spawnY - 10f, time)
@@ -55,9 +73,9 @@ fun DrawScope.drawFactoryWorld(engine: GameEngine) {
     engine.elevators.forEach { drawElevatorShaft(it, time) }
     engine.ferrisWheels.forEach { drawFerrisWheel(it, time) }
 
-    // 5. Rolling ramps & 3D-beveled countertops
+    // 5. Rolling ramps & chunky 2.5D dark walnut planks with open brass brackets
     level.ramps.forEach { drawRamp(it, time) }
-    level.platforms.forEach { drawPlatform(it) }
+    level.platforms.forEach { drawPlatform(it, hasDioramaBackdrop) }
 
     // 6. Reversible Conveyor Belts & Cookie Seesaws
     engine.conveyors.forEach { drawConveyor(it, time) }
@@ -71,8 +89,8 @@ fun DrawScope.drawFactoryWorld(engine: GameEngine) {
     engine.springPlungers.forEach { drawSpringPlunger(it, time) }
     engine.bumpers.forEach { drawBumper(it) }
 
-    // 8. Interactive Station BACK layers (Oven interior, Press tank, Carousel umbrella)
-    engine.stations.forEach { drawStationBack(it, engine.appliedFrosting, time) }
+    // 8. Interactive Station BACK layers (3D clay Oven, Press tank, Carousel umbrella)
+    engine.stations.forEach { drawStationBack(it, engine.appliedFrosting, time, spriteAtlas) }
 
     // 9. Arcade Push-Buttons & Floating Stars
     engine.buttons.forEach { drawGlowingButton(it) }
@@ -81,30 +99,49 @@ fun DrawScope.drawFactoryWorld(engine: GameEngine) {
     // 10. Pneumatic Vacuum Pipe GLASS BACK
     engine.pipes.forEach { drawVacuumPipeGlassBack(it, time) }
 
-    // 11. Playable pastry transforming live (RAW_DOUGH -> GOLDEN_BAKED -> FROSTED -> TOPPED!)
-    drawBakeryCharacter(
-        type = engine.characterType,
-        toppings = engine.appliedToppings,
-        centerX = engine.charX,
-        centerY = engine.charY,
-        radius = CHARACTER_RADIUS,
-        rotationRad = engine.charRotation,
-        squashX = engine.squashX,
-        squashY = engine.squashY,
-        lookDirX = engine.lookDirX,
-        lookDirY = engine.lookDirY,
-        isBlinking = engine.isBlinking,
-        isExcited = engine.excitedTimer > 0f,
-        frosting = engine.appliedFrosting,
-        showFrosting = engine.hasFrostingApplied,
-        bakeStage = engine.bakeStage,
-        breathPhase = engine.elapsedTime * 3.8f
-    )
+    // 10b. Smiling fluffy clay-style Magic Rescue Cloud carrying the pastry gently!
+    val cloudLift = if (engine.cloudRescue != null) sin(time * 5.2f) * 5f else 0f
+    if (engine.cloudRescue != null) {
+        drawMagicRescueCloud(
+            centerX = engine.charX,
+            centerY = engine.charY + CHARACTER_RADIUS * 0.72f + cloudLift,
+            time = time
+        )
+    }
 
-    // 12. Interactive Station FRONT layers (Oven glass door + dial, Press lever, Carousel halo)
-    engine.stations.forEach { drawStationFront(it, engine.appliedFrosting, time) }
+    // 11. Playable 3D clay pastry (~45% larger visual size!) transforming live
+    val insideClayOven = spriteAtlas?.propBakingOven != null &&
+        engine.stations.any { it.def.type == StationType.OVEN && it.isHoldingPastry }
+    if (!insideClayOven) {
+        val usingClaySprite = spriteAtlas?.pastryFor(engine.characterType, engine.bakeStage) != null
+        val visRadius = if (usingClaySprite) CHARACTER_RADIUS * 1.45f else CHARACTER_RADIUS
+        val visLift = if (usingClaySprite) (visRadius - CHARACTER_RADIUS) * 0.85f else 0f
+        drawBakeryCharacter(
+            type = engine.characterType,
+            toppings = engine.appliedToppings,
+            centerX = engine.charX,
+            centerY = engine.charY - visLift + cloudLift,
+            radius = visRadius,
+            rotationRad = engine.charRotation,
+            squashX = engine.squashX,
+            squashY = engine.squashY,
+            lookDirX = engine.lookDirX,
+            lookDirY = engine.lookDirY,
+            isBlinking = engine.isBlinking,
+            isExcited = engine.excitedTimer > 0f,
+            frosting = engine.appliedFrosting,
+            showFrosting = engine.hasFrostingApplied,
+            bakeStage = engine.bakeStage,
+            breathPhase = engine.elapsedTime * 3.8f,
+            spriteAtlas = spriteAtlas,
+            showContactShadow = usingClaySprite && engine.activePipe == null && engine.cloudRescue == null
+        )
+    }
 
-    // 13. Pneumatic Vacuum Pipe GLASS FRONT (gloss sheen, brass joints, traveling bulge!)
+    // 12. Interactive Station FRONT layers (Oven glowing glass window, Press lever, Carousel halo)
+    engine.stations.forEach { drawStationFront(it, engine.appliedFrosting, time, spriteAtlas) }
+
+    // 13. Pneumatic Vacuum Pipe GLASS FRONT (double specular ribbons, bolted brass flanges!)
     engine.pipes.forEach { drawVacuumPipeGlassFront(it, time) }
 
     // 14. Overhead cranes / claws
@@ -112,6 +149,11 @@ fun DrawScope.drawFactoryWorld(engine: GameEngine) {
 
     // 15. Sparkles, flour puffs, frosting droplets, steam wisps, clouds
     drawParticles(engine.particles)
+
+    // 16. Smart Help pulsing golden ring + cute bouncing pointing hand guiding where to tap!
+    engine.activeHintTarget?.let { hint ->
+        drawSmartHintOverlay(hint, time)
+    }
 }
 
 private fun DrawScope.drawFactoryRooms(level: LevelDef, time: Float, cameraX: Float) {
@@ -340,7 +382,118 @@ private fun DrawScope.drawEntryGlassChute(x: Float, topY: Float, bottomY: Float,
     drawDownChevron(Offset(x, topY + 55f + drift), 14f, FrostingWhite.copy(alpha = 0.78f))
 }
 
-private fun DrawScope.drawPlatform(plat: PlatformDef) {
+private fun DrawScope.drawPlatform(plat: PlatformDef, useWalnutPlank: Boolean) {
+    if (useWalnutPlank) {
+        val plankH = 38f
+        val walnutTop = Color(0xFF8C5633)
+        val walnutMid = Color(0xFF5D341C)
+        val walnutDeep = Color(0xFF3A1E0E)
+        val outlineCocoa = Color(0xFF2B1408)
+
+        // Open brass L-brackets supporting the floating walnut plank so the 3D diorama shows through!
+        val bracketSpacing = 220f
+        val bracketCount = (plat.width / bracketSpacing).toInt().coerceAtLeast(2)
+        for (i in 0 until bracketCount) {
+            val frac = if (bracketCount == 1) 0.5f else (0.14f + i * (0.72f / (bracketCount - 1)))
+            val bx = plat.x + plat.width * frac
+            // Angled antique brass strut
+            drawLine(
+                color = Color(0x401D0E07),
+                start = Offset(bx - 16f, plat.y + plankH + 54f),
+                end = Offset(bx + 18f, plat.y + plankH - 2f),
+                strokeWidth = 11f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFF6B4109),
+                start = Offset(bx - 16f, plat.y + plankH + 50f),
+                end = Offset(bx + 16f, plat.y + plankH - 2f),
+                strokeWidth = 10f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = HoneyGold,
+                start = Offset(bx - 15f, plat.y + plankH + 49f),
+                end = Offset(bx + 15f, plat.y + plankH - 3f),
+                strokeWidth = 5f,
+                cap = StrokeCap.Round
+            )
+            // Vertical brass wall mount plate + rivets
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(Color(0xFF7D4B08), HoneyGold, Color(0xFF7D4B08))),
+                topLeft = Offset(bx - 22f, plat.y + plankH + 2f),
+                size = Size(12f, 58f),
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+            drawRoundRect(
+                color = Color(0xFF4A2A08),
+                topLeft = Offset(bx - 22f, plat.y + plankH + 2f),
+                size = Size(12f, 58f),
+                cornerRadius = CornerRadius(4f, 4f),
+                style = Stroke(2.5f)
+            )
+            drawCircle(FrostingWhite.copy(alpha = 0.85f), radius = 2.4f, center = Offset(bx - 16f, plat.y + plankH + 14f))
+            drawCircle(FrostingWhite.copy(alpha = 0.85f), radius = 2.4f, center = Offset(bx - 16f, plat.y + plankH + 46f))
+        }
+
+        // Soft warm drop shadow beneath plank
+        drawRoundRect(
+            color = Color(0x481B0D06),
+            topLeft = Offset(plat.x - 4f, plat.y + 10f),
+            size = Size(plat.width + 12f, plankH + 4f),
+            cornerRadius = CornerRadius(14f, 14f)
+        )
+
+        // Chunky 2.5D dark walnut wood plank
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(walnutTop, walnutMid, walnutDeep)),
+            topLeft = Offset(plat.x - 6f, plat.y),
+            size = Size(plat.width + 12f, plankH),
+            cornerRadius = CornerRadius(14f, 14f)
+        )
+
+        // Subtle warm wood-grain streaks along plank
+        val grainRows = listOf(plat.y + 16f, plat.y + 26f)
+        grainRows.forEachIndexed { rIdx, gy ->
+            var gx = plat.x + 18f + rIdx * 44f
+            while (gx < plat.x + plat.width - 42f) {
+                val segLen = (54f + ((gx.toInt() * 13) % 48)).coerceAtMost(plat.x + plat.width - 20f - gx)
+                drawLine(
+                    color = Color(0x38DDA36F),
+                    start = Offset(gx, gy),
+                    end = Offset(gx + segLen, gy),
+                    strokeWidth = 2.6f,
+                    cap = StrokeCap.Round
+                )
+                gx += segLen + 48f
+            }
+        }
+
+        // Beveled warm top highlight edge
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFE0AB74), Color(0xFFB57644))),
+            topLeft = Offset(plat.x + 2f, plat.y + 3f),
+            size = Size(plat.width - 4f, 9f),
+            cornerRadius = CornerRadius(5f, 5f)
+        )
+
+        // Dark cocoa rounded outline (~3.5dp visual thickness)
+        drawRoundRect(
+            color = outlineCocoa,
+            topLeft = Offset(plat.x - 6f, plat.y),
+            size = Size(plat.width + 12f, plankH),
+            cornerRadius = CornerRadius(14f, 14f),
+            style = Stroke(width = 5f)
+        )
+
+        // Subtle brass end-cap bolts
+        listOf(plat.x + 16f, plat.x + plat.width - 16f).forEach { rx ->
+            drawCircle(Color(0xFF4A2A08), radius = 5f, center = Offset(rx, plat.y + plankH * 0.56f))
+            drawCircle(HoneyGold, radius = 3.5f, center = Offset(rx, plat.y + plankH * 0.56f))
+        }
+        return
+    }
+
     val bodyLight = if (plat.isMintCounter) Color(0xFFE7FCF5) else Color(0xFFF3ECFF)
     val bodyColor = if (plat.isMintCounter) MintSoft else LavenderSoft
     val bodyDeep = if (plat.isMintCounter) Color(0xFFADE5D5) else Color(0xFFCBB6F2)
@@ -392,22 +545,22 @@ private fun DrawScope.drawPlatform(plat: PlatformDef) {
 
 private fun DrawScope.drawRamp(ramp: RampDef, time: Float) {
     val rampShadow = Path().apply {
-        moveTo(ramp.startX, ramp.startY + 8f); lineTo(ramp.endX, ramp.endY + 8f)
-        lineTo(ramp.endX, ramp.endY + ramp.thickness + 8f); lineTo(ramp.startX, ramp.startY + ramp.thickness + 8f); close()
+        moveTo(ramp.startX, ramp.startY + 9f); lineTo(ramp.endX, ramp.endY + 9f)
+        lineTo(ramp.endX, ramp.endY + ramp.thickness + 9f); lineTo(ramp.startX, ramp.startY + ramp.thickness + 9f); close()
     }
-    drawPath(rampShadow, CocoaInk.copy(alpha = 0.14f))
+    drawPath(rampShadow, Color(0x481B0D06))
 
     val rampPath = Path().apply {
         moveTo(ramp.startX, ramp.startY); lineTo(ramp.endX, ramp.endY)
         lineTo(ramp.endX, ramp.endY + ramp.thickness); lineTo(ramp.startX, ramp.startY + ramp.thickness); close()
     }
-    drawPath(rampPath, Brush.verticalGradient(listOf(CaramelWoodLight, CaramelWood, CaramelWoodDark)))
-    drawPath(rampPath, CaramelWoodDark, style = Stroke(5f, join = StrokeJoin.Round))
-    drawLine(FrostingWhite.copy(alpha = 0.90f), Offset(ramp.startX, ramp.startY + 4f), Offset(ramp.endX, ramp.endY + 4f), strokeWidth = 9f, cap = StrokeCap.Round)
+    drawPath(rampPath, Brush.verticalGradient(listOf(Color(0xFF8C5633), Color(0xFF5D341C), Color(0xFF3A1E0E))))
+    drawPath(rampPath, Color(0xFF2B1408), style = Stroke(5f, join = StrokeJoin.Round))
+    drawLine(Color(0xFFD9A06B), Offset(ramp.startX + 4f, ramp.startY + 4.5f), Offset(ramp.endX - 4f, ramp.endY + 4.5f), strokeWidth = 7f, cap = StrokeCap.Round)
     val drift = (time * 0.7f) % 1f
     for (i in 0 until 4) {
         val t = ((i.toFloat() / 4) + drift * 0.25f).coerceIn(0.08f, 0.92f)
-        drawCircle(HoneyGold.copy(alpha = 0.90f), radius = 6f, center = Offset(ramp.startX + (ramp.endX - ramp.startX) * t, ramp.startY + (ramp.endY - ramp.startY) * t + ramp.thickness * 0.56f))
+        drawCircle(HoneyGold.copy(alpha = 0.92f), radius = 5.5f, center = Offset(ramp.startX + (ramp.endX - ramp.startX) * t, ramp.startY + (ramp.endY - ramp.startY) * t + ramp.thickness * 0.56f))
     }
 }
 
@@ -685,3 +838,262 @@ private fun DrawScope.drawDownChevron(center: Offset, size: Float, color: Color)
     val path = Path().apply { moveTo(center.x - size, center.y - size * 0.45f); lineTo(center.x, center.y + size * 0.45f); lineTo(center.x + size, center.y - size * 0.45f) }
     drawPath(path, color = color, style = Stroke(width = size * 0.34f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
+
+/**
+ * Smiling, fluffy 3D clay-style Magic Rescue Cloud that gently lifts the pastry
+ * to the next safe platform, contraption, or checkpoint with golden sparkles.
+ */
+private fun DrawScope.drawMagicRescueCloud(centerX: Float, centerY: Float, time: Float) {
+    val pulse = sin(time * 5.8f) * 0.03f
+    translate(left = centerX, top = centerY) {
+        scale(scaleX = 1f + pulse, scaleY = 1f - pulse, pivot = Offset.Zero) {
+            // Soft floating glow halo underneath the cloud
+            drawOval(
+                color = HoneyGold.copy(alpha = 0.24f),
+                topLeft = Offset(-98f, -34f),
+                size = Size(196f, 94f)
+            )
+            // Grounded soft shadow cushion beneath the sculpted puffs
+            drawOval(
+                color = Color(0x30583A75),
+                topLeft = Offset(-86f, 14f),
+                size = Size(172f, 44f)
+            )
+
+            // Fluffy layered clay puffs (cream top -> warm lavender under-belly)
+            val clayFill = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF8F2), Color(0xFFE5D8FA)),
+                startY = -58f,
+                endY = 48f
+            )
+            val rimColor = Color(0x507C5FA0)
+            // Base cushion
+            drawRoundRect(
+                brush = clayFill,
+                topLeft = Offset(-78f, -14f),
+                size = Size(156f, 62f),
+                cornerRadius = CornerRadius(31f, 31f)
+            )
+            // Sculpted round lobes
+            val lobes = listOf(
+                Triple(-56f, 4f, 36f),
+                Triple(56f, 4f, 36f),
+                Triple(-28f, -22f, 40f),
+                Triple(28f, -22f, 40f),
+                Triple(0f, -28f, 44f)
+            )
+            lobes.forEach { (lx, ly, r) ->
+                drawCircle(color = rimColor, radius = r + 3.5f, center = Offset(lx, ly + 1.5f))
+            }
+            drawRoundRect(
+                color = rimColor,
+                topLeft = Offset(-81.5f, -14f),
+                size = Size(163f, 65.5f),
+                cornerRadius = CornerRadius(33f, 33f)
+            )
+            lobes.forEach { (lx, ly, r) ->
+                drawCircle(brush = clayFill, radius = r, center = Offset(lx, ly))
+            }
+            drawRoundRect(
+                brush = clayFill,
+                topLeft = Offset(-78f, -14f),
+                size = Size(156f, 62f),
+                cornerRadius = CornerRadius(31f, 31f)
+            )
+
+            // Crisp glossy clay highlight arcs on top puffs
+            drawArc(
+                color = Color.White.copy(alpha = 0.88f),
+                startAngle = 205f,
+                sweepAngle = 55f,
+                useCenter = false,
+                topLeft = Offset(-32f, -64f),
+                size = Size(64f, 42f),
+                style = Stroke(width = 7f, cap = StrokeCap.Round)
+            )
+            drawCircle(Color.White.copy(alpha = 0.72f), radius = 7f, center = Offset(-46f, -34f))
+
+            // Rosy pink cheeks
+            drawOval(
+                color = PigletPink.copy(alpha = 0.65f),
+                topLeft = Offset(-46f, 12f),
+                size = Size(22f, 12f)
+            )
+            drawOval(
+                color = PigletPink.copy(alpha = 0.65f),
+                topLeft = Offset(24f, 12f),
+                size = Size(22f, 12f)
+            )
+
+            // Cute happy curved smiling eyes (^ ^)
+            val leftEye = Path().apply {
+                moveTo(-30f, 10f)
+                quadraticTo(-22f, -2f, -14f, 10f)
+            }
+            val rightEye = Path().apply {
+                moveTo(14f, 10f)
+                quadraticTo(22f, -2f, 30f, 10f)
+            }
+            drawPath(leftEye, CocoaInk, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+            drawPath(rightEye, CocoaInk, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+
+            // Warm cheerful smile
+            val smile = Path().apply {
+                moveTo(-11f, 18f)
+                quadraticTo(0f, 31f, 11f, 18f)
+            }
+            drawPath(smile, CocoaInk, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+
+            // Orbiting tiny golden sparkles around the cloud
+            for (i in 0..3) {
+                val ang = time * 2.2f + i * (PI.toFloat() * 0.5f)
+                val sx = cos(ang) * 92f
+                val sy = sin(ang) * 26f + 6f
+                drawCandyStar(
+                    Offset(sx, sy),
+                    8f + (sin(time * 5f + i) + 1f) * 3f,
+                    HoneyGold,
+                    FrostingWhite,
+                    time * 40f + i * 24f
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Highlights the next relevant contraption with a pulsing golden ring and a cute
+ * bouncing pointing hand guiding a 4-year-old right where to tap.
+ */
+private fun DrawScope.drawSmartHintOverlay(target: HintTarget, time: Float) {
+    val cx = target.x
+    val cy = target.y
+    val pulse = (sin(time * 5.2f) + 1f) * 0.5f
+    val ripple = (time * 1.15f) % 1f
+
+    // 1. Soft warm golden aura
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(HoneyGold.copy(alpha = 0.28f + pulse * 0.16f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = target.ringRadius * 1.6f
+        ),
+        radius = target.ringRadius * 1.6f,
+        center = Offset(cx, cy)
+    )
+
+    // 2. Expanding ripple ring inviting a tap
+    val rippleR = target.ringRadius * (0.85f + ripple * 0.65f)
+    drawCircle(
+        color = HoneyGold.copy(alpha = (1f - ripple) * 0.78f),
+        radius = rippleR,
+        center = Offset(cx, cy),
+        style = Stroke(width = 8f * (1f - ripple * 0.45f))
+    )
+
+    // 3. Solid chunky pulsing golden target ring with crisp white gleam
+    val mainR = target.ringRadius * (0.94f + pulse * 0.10f)
+    drawCircle(
+        color = HoneyGoldDeep.copy(alpha = 0.72f),
+        radius = mainR + 3f,
+        center = Offset(cx, cy),
+        style = Stroke(width = 11f)
+    )
+    drawCircle(
+        color = HoneyGold,
+        radius = mainR,
+        center = Offset(cx, cy),
+        style = Stroke(width = 8f)
+    )
+    drawCircle(
+        color = FrostingWhite.copy(alpha = 0.85f),
+        radius = mainR - 4f,
+        center = Offset(cx, cy),
+        style = Stroke(width = 2.5f)
+    )
+
+    // 4. Twinkling sparkles on the ring
+    val s1 = Offset(cx + cos(time * 2.4f) * mainR, cy + sin(time * 2.4f) * mainR)
+    val s2 = Offset(cx - cos(time * 2.4f) * mainR, cy - sin(time * 2.4f) * mainR)
+    drawCandyStar(s1, 10f + pulse * 5f, FrostingWhite, HoneyGold, time * 50f)
+    drawCandyStar(s2, 8f + (1f - pulse) * 4f, HoneyGold, FrostingWhite, -time * 42f)
+
+    // 5. Cute bouncing pointing hand icon hovering below-right and pointing straight up-left at the target!
+    val bob = sin(time * 6.8f) * 14f
+    val handOffsetX = mainR * 0.56f + bob * 0.68f
+    val handOffsetY = mainR * 0.56f + bob * 0.68f
+
+    translate(left = cx + handOffsetX, top = cy + handOffsetY) {
+        rotate(degrees = -34f, pivot = Offset.Zero) {
+            // Soft drop shadow behind hand
+            drawRoundRect(
+                color = Color(0x452A140A),
+                topLeft = Offset(-24f, 6f),
+                size = Size(58f, 68f),
+                cornerRadius = CornerRadius(24f, 24f)
+            )
+            // Rounded warm cream palm
+            val gloveOutline = Color(0xFF6B3E26)
+            val gloveFill = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF3DF)))
+            // Outstretched pointing index finger
+            drawRoundRect(
+                color = gloveOutline,
+                topLeft = Offset(-15f, -54f),
+                size = Size(30f, 70f),
+                cornerRadius = CornerRadius(15f, 15f)
+            )
+            drawRoundRect(
+                brush = gloveFill,
+                topLeft = Offset(-11f, -50f),
+                size = Size(22f, 62f),
+                cornerRadius = CornerRadius(11f, 11f)
+            )
+            // Curled fingers + thumb + plump palm
+            drawRoundRect(
+                color = gloveOutline,
+                topLeft = Offset(-28f, -4f),
+                size = Size(64f, 58f),
+                cornerRadius = CornerRadius(24f, 24f)
+            )
+            drawRoundRect(
+                brush = gloveFill,
+                topLeft = Offset(-24f, 0f),
+                size = Size(56f, 50f),
+                cornerRadius = CornerRadius(20f, 20f)
+            )
+            // Thumb tucked happily on left
+            drawRoundRect(
+                color = gloveOutline,
+                topLeft = Offset(-36f, 8f),
+                size = Size(22f, 34f),
+                cornerRadius = CornerRadius(11f, 11f)
+            )
+            drawRoundRect(
+                brush = gloveFill,
+                topLeft = Offset(-32f, 12f),
+                size = Size(14f, 26f),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            // Finger crease lines for cute sculpted glove feel
+            drawLine(Color(0x558B6548), Offset(6f, 6f), Offset(6f, 30f), strokeWidth = 3f, cap = StrokeCap.Round)
+            drawLine(Color(0x558B6548), Offset(20f, 10f), Offset(20f, 32f), strokeWidth = 3f, cap = StrokeCap.Round)
+
+            // Cute lavender cuff with golden button!
+            drawRoundRect(
+                color = LavenderDeep,
+                topLeft = Offset(-24f, 44f),
+                size = Size(56f, 24f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            drawRoundRect(
+                color = LavenderPrimary,
+                topLeft = Offset(-20f, 47f),
+                size = Size(48f, 17f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            drawCircle(HoneyGold, radius = 6f, center = Offset(4f, 55.5f))
+            drawCircle(FrostingWhite.copy(alpha = 0.7f), radius = 2.2f, center = Offset(2.5f, 54f))
+        }
+    }
+}
+

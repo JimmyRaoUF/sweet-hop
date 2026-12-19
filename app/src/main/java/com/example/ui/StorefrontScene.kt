@@ -91,10 +91,13 @@ import com.example.game.OrderDef
 import com.example.game.Particle
 import com.example.game.STOREFRONT_HEIGHT
 import com.example.game.STOREFRONT_WIDTH
+import com.example.game.SpriteAtlas
 import com.example.game.ToppingType
+import com.example.game.drawBackdropCoverParallax
 import com.example.game.drawBakeryCharacter
 import com.example.game.drawCandyStar
 import com.example.game.drawCustomer
+import com.example.game.drawSpriteFit
 import com.example.game.drawToppingBadgeIcon
 import com.example.ui.theme.BakeryCream
 import com.example.ui.theme.BakeryCreamWarm
@@ -121,6 +124,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
@@ -162,6 +166,7 @@ fun StorefrontScene(
     starsCollected: Int,
     totalStars: Int,
     isMuted: Boolean,
+    spriteAtlas: SpriteAtlas? = null,
     onSelectCharacter: (CharacterType) -> Unit,
     onSelectLevel: (Int) -> Unit,
     onChuteAnimationFinished: () -> Unit,
@@ -171,6 +176,8 @@ fun StorefrontScene(
     onCoinClinkSound: (Int) -> Unit,
     onChaChingSound: () -> Unit,
     onReceiptZipSound: () -> Unit,
+    onEatBiteSound: (Int) -> Unit = {},
+    onYummyGiggleSound: () -> Unit = {},
     onToggleMute: () -> Unit,
     onReplayOrder: () -> Unit,
     onNextCustomer: () -> Unit
@@ -194,8 +201,20 @@ fun StorefrontScene(
     var isCheckoutComplete by remember(isDeliveryAct, order) { mutableStateOf(false) }
     var registerOpenAnim by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
     var receiptAnim by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
+    var registerBounceAnim by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
+    var chimeArcAnim by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
     var heartSpawnTimer by remember { mutableFloatStateOf(0f) }
     var confettiTimer by remember { mutableFloatStateOf(0f) }
+
+    // Act 3 joyful 3-bite customer eating animation state
+    var isEating by remember(isDeliveryAct, order) { mutableStateOf(false) }
+    var eatTimer by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
+    var bitesTaken by remember(isDeliveryAct, order) { mutableIntStateOf(0) }
+    var biteBounceAnim by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
+    var pastryDisplayScale by remember(isDeliveryAct, order) { mutableFloatStateOf(1f) }
+    var pastryRegenTimer by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
+    var autoAteOnce by remember(isDeliveryAct, order) { mutableStateOf(false) }
+    var postLandTimer by remember(isDeliveryAct, order) { mutableFloatStateOf(0f) }
 
     val flyingCoins = remember(isDeliveryAct, order) { mutableStateListOf<FlyingCoin>() }
     val hearts = remember(isDeliveryAct, order) { mutableStateListOf<FloatingHeart>() }
@@ -216,6 +235,8 @@ fun StorefrontScene(
     fun triggerCheckoutComplete() {
         if (!isCheckoutComplete) {
             isCheckoutComplete = true
+            registerBounceAnim = 1f
+            chimeArcAnim = 1f
             onChaChingSound()
             onReceiptZipSound()
             repeat(42) {
@@ -238,6 +259,38 @@ fun StorefrontScene(
                 )
             }
         }
+    }
+
+    fun spawnPastryCrumbs(originX: Float, originY: Float, count: Int) {
+        val crumbColors = listOf(Color(0xFFD9A36B), Color(0xFFB87846), deliveredFrosting.color, HoneyGold, FrostingWhite)
+        repeat(count) { i ->
+            val ang = -PI.toFloat() * (0.15f + Random.nextFloat() * 0.70f)
+            val spd = 110f + Random.nextFloat() * 140f
+            particles.add(
+                Particle(
+                    x = originX + (Random.nextFloat() - 0.5f) * 34f,
+                    y = originY + (Random.nextFloat() - 0.5f) * 20f,
+                    vx = cos(ang) * spd + (if (i % 2 == 0) 45f else -25f),
+                    vy = sin(ang) * spd - 45f,
+                    size = 6f + Random.nextFloat() * 6f,
+                    color = crumbColors[i % crumbColors.size],
+                    life = 0.55f + Random.nextFloat() * 0.35f,
+                    maxLife = 0.9f,
+                    isCircle = true,
+                    gravityScale = 0.95f
+                )
+            )
+        }
+    }
+
+    fun startEatingSequence() {
+        if (!isDeliveryAct || !deliveryLanded) return
+        isEating = true
+        eatTimer = 0f
+        bitesTaken = 0
+        pastryRegenTimer = 0f
+        biteBounceAnim = 0.6f
+        pastryDisplayScale = 1f
     }
 
     fun payNextCoin() {
@@ -305,11 +358,120 @@ fun StorefrontScene(
                         }
                     }
 
-                    // Floating hearts around happy customer!
+                    // Auto-trigger joyful 3-bite eating show shortly after landing + handle tap-to-feed!
                     if (deliveryLanded) {
+                        postLandTimer += dt
+                        if (!autoAteOnce && postLandTimer >= 0.78f) {
+                            autoAteOnce = true
+                            startEatingSequence()
+                        }
+
+                        if (isEating) {
+                            eatTimer += dt
+                            val nextBiteAt = when (bitesTaken) {
+                                0 -> 0.12f
+                                1 -> 0.56f
+                                2 -> 1.00f
+                                else -> 999f
+                            }
+                            if (bitesTaken < 3 && eatTimer >= nextBiteAt) {
+                                val currentBite = bitesTaken
+                                bitesTaken++
+                                biteBounceAnim = 1f
+                                onEatBiteSound(currentBite)
+                                spawnPastryCrumbs(288f, 360f, 10)
+                                // Also pop a happy mini heart on each bite
+                                hearts.add(
+                                    FloatingHeart(
+                                        x = 475f + (Random.nextFloat() - 0.5f) * 110f,
+                                        y = 232f,
+                                        vy = -78f,
+                                        size = 22f,
+                                        life = 1.4f,
+                                        maxLife = 1.4f,
+                                        swayPhase = Random.nextFloat() * 6.28f
+                                    )
+                                )
+                            }
+                            if (bitesTaken >= 3 && eatTimer >= 1.38f) {
+                                isEating = false
+                                pastryRegenTimer = 1.05f
+                                onYummyGiggleSound()
+                                repeat(4) { i ->
+                                    hearts.add(
+                                        FloatingHeart(
+                                            x = 450f + (i - 1.5f) * 44f,
+                                            y = 216f - (i % 2) * 24f,
+                                            vy = -88f - Random.nextFloat() * 30f,
+                                            size = 24f + Random.nextFloat() * 10f,
+                                            life = 1.65f,
+                                            maxLife = 1.65f,
+                                            swayPhase = i * 1.4f
+                                        )
+                                    )
+                                }
+                                repeat(14) { i ->
+                                    val ang = (i.toFloat() / 14f) * 2f * PI.toFloat()
+                                    particles.add(
+                                        Particle(
+                                            x = 485f,
+                                            y = 250f,
+                                            vx = cos(ang) * 120f,
+                                            vy = sin(ang) * 120f - 45f,
+                                            size = 9f,
+                                            color = if (i % 2 == 0) HoneyGold else ConfettiColors[i % ConfettiColors.size],
+                                            life = 0.72f,
+                                            maxLife = 0.72f,
+                                            isStar = true,
+                                            gravityScale = 0.25f
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // Gently pop the finished pastry back after the "yummy!" celebration so the child can feed again
+                        if (pastryRegenTimer > 0f) {
+                            pastryRegenTimer = (pastryRegenTimer - dt).coerceAtLeast(0f)
+                            if (pastryRegenTimer == 0f) {
+                                bitesTaken = 0
+                                biteBounceAnim = 0.9f
+                                repeat(10) { i ->
+                                    val ang = (i.toFloat() / 10f) * 2f * PI.toFloat()
+                                    particles.add(
+                                        Particle(
+                                            x = 278f,
+                                            y = 365f,
+                                            vx = cos(ang) * 90f,
+                                            vy = sin(ang) * 90f - 25f,
+                                            size = 8f,
+                                            color = FrostingWhite,
+                                            life = 0.55f,
+                                            maxLife = 0.55f,
+                                            isStar = i % 2 == 0,
+                                            isCircle = i % 2 != 0,
+                                            gravityScale = 0.1f
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        if (biteBounceAnim > 0f) {
+                            biteBounceAnim = (biteBounceAnim - dt * 3.8f).coerceAtLeast(0f)
+                        }
+                        val targetScale = when (bitesTaken) {
+                            0 -> 1.0f
+                            1 -> 0.80f
+                            2 -> 0.58f
+                            else -> 0.36f
+                        }
+                        pastryDisplayScale += (targetScale - pastryDisplayScale) * (dt * 12f).coerceAtMost(1f)
+
+                        // Floating hearts around happy customer!
                         heartSpawnTimer -= dt
                         if (heartSpawnTimer <= 0f) {
-                            heartSpawnTimer = if (isCheckoutComplete) 0.28f else 0.55f
+                            heartSpawnTimer = if (isCheckoutComplete || isEating) 0.28f else 0.55f
                             hearts.add(
                                 FloatingHeart(
                                     x = 465f + (Random.nextFloat() - 0.5f) * 160f,
@@ -332,6 +494,8 @@ fun StorefrontScene(
                         if (fc.progress >= 1f) {
                             coinIt.remove()
                             coinsPaidCount++
+                            registerBounceAnim = 1f
+                            chimeArcAnim = 1f
                             // Burst tiny gold sparkles at register slot
                             repeat(8) { i ->
                                 val ang = (i.toFloat() / 8f) * 2f * PI.toFloat()
@@ -354,6 +518,14 @@ fun StorefrontScene(
                                 triggerCheckoutComplete()
                             }
                         }
+                    }
+
+                    // Decay cash register bounce and brass bell chime arcs smoothly
+                    if (registerBounceAnim > 0f) {
+                        registerBounceAnim = (registerBounceAnim - dt * 3.4f).coerceAtLeast(0f)
+                    }
+                    if (chimeArcAnim > 0f) {
+                        chimeArcAnim = (chimeArcAnim - dt * 1.85f).coerceAtLeast(0f)
                     }
 
                     // Cash drawer spring open + curly receipt unroll!
@@ -440,14 +612,21 @@ fun StorefrontScene(
                         val wx = (tapOffset.x - offsetX) / scaleFactor
                         val wy = (tapOffset.y - offsetY) / scaleFactor
 
-                        if (isDeliveryAct && deliveryLanded && coinsDispatched < 3) {
+                        if (isDeliveryAct && deliveryLanded) {
                             // Generous tap on ANY remaining gold coin OR the cash register!
-                            val tappedCoin = coinSlots.drop(coinsDispatched).any { slot ->
+                            val tappedCoin = coinsDispatched < 3 && coinSlots.drop(coinsDispatched).any { slot ->
                                 hypot(wx - slot.x, wy - slot.y) <= 68f
                             }
-                            val tappedRegister = hypot(wx - registerCenter.x, wy - registerCenter.y) <= 135f
+                            val tappedRegister = coinsDispatched < 3 && hypot(wx - registerCenter.x, wy - registerCenter.y) <= 135f
                             if (tappedCoin || tappedRegister) {
                                 payNextCoin()
+                            } else {
+                                // Tapping the delivered pastry OR the animal customer triggers the joyful eating show!
+                                val tappedPastry = hypot(wx - 278f, wy - 365f) <= 108f
+                                val tappedCustomer = hypot(wx - 485f, wy - 320f) <= 138f
+                                if (tappedPastry || tappedCustomer) {
+                                    startEatingSequence()
+                                }
                             }
                         }
                     }
@@ -460,51 +639,153 @@ fun StorefrontScene(
             val offsetX = (size.width - STOREFRONT_WIDTH * scaleFactor) * 0.5f
             val offsetY = (size.height - STOREFRONT_HEIGHT * scaleFactor) * 0.5f
 
-            drawRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFFF2E9FF), BakeryCream, BakeryCreamWarm))
-            )
+            val plumBackdrop = spriteAtlas?.bgBakeryPlum
+            if (plumBackdrop != null) {
+                drawBackdropCoverParallax(
+                    image = plumBackdrop,
+                    targetWidth = size.width,
+                    targetHeight = size.height,
+                    parallaxOffsetPx = 0f
+                )
+                // Soft warm perimeter vignette keeping full diorama clarity at center
+                val vigRadius = max(size.width, size.height) * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0.0f to Color.Transparent,
+                        0.60f to Color.Transparent,
+                        1.0f to Color(0x5E1F1020),
+                        center = Offset(size.width * 0.5f, size.height * 0.46f),
+                        radius = vigRadius
+                    )
+                )
+            } else {
+                drawRect(
+                    brush = Brush.verticalGradient(listOf(Color(0xFFF2E9FF), BakeryCream, BakeryCreamWarm))
+                )
+            }
 
             translate(left = offsetX, top = offsetY) {
                 scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = Offset.Zero) {
-                    // 1. Cozy Pastel Bakery Interior Background & Shelves
-                    drawStorefrontBackdrop(sceneTime)
+                    // 1. Cozy Bakery Interior Background & Shelves (vector fallback when no diorama)
+                    if (plumBackdrop == null) {
+                        drawStorefrontBackdrop(sceneTime)
+                    }
 
                     // 2. Waiting Animal Customer behind counter!
                     val easeWalk = 1f - (1f - customerWalkProgress) * (1f - customerWalkProgress)
                     val custX = -120f + easeWalk * 605f // walks in gracefully to x = 485
+                    val eatJumpBoost = if (isDeliveryAct && isEating) abs(sin(sceneTime * 11.5f)) * 0.9f else 0f
                     val happyJump = when {
-                        isDeliveryAct && isCheckoutComplete -> abs(sin(sceneTime * 7.2f))
-                        isDeliveryAct && deliveryLanded -> abs(sin(sceneTime * 5.0f)) * 0.72f
+                        isDeliveryAct && isCheckoutComplete -> abs(sin(sceneTime * 7.2f)) + eatJumpBoost * 0.3f
+                        isDeliveryAct && deliveryLanded -> max(abs(sin(sceneTime * 5.0f)) * 0.72f, eatJumpBoost)
                         else -> abs(sin(sceneTime * 2.5f)) * 0.14f
                     }
-                    val custLookX: Float
-                    val custLookY: Float
-                    when {
-                        !isDeliveryAct && isDroppingInChute -> { custLookX = 0.9f; custLookY = -0.1f }
-                        !isDeliveryAct && customerWalkProgress > 0.8f -> { custLookX = 0.72f; custLookY = -0.35f }
-                        !isDeliveryAct -> { custLookX = 0.5f; custLookY = 0f }
-                        isDeliveryAct && !deliveryLanded -> { custLookX = -0.68f; custLookY = -0.62f }
-                        isDeliveryAct && coinsDispatched > 0 && !isCheckoutComplete -> { custLookX = 0.78f; custLookY = 0.1f }
-                        isDeliveryAct && isCheckoutComplete -> { custLookX = 0.15f; custLookY = -0.1f }
-                        else -> { custLookX = -0.58f; custLookY = 0.25f }
+                    val eatLeanX = if (isDeliveryAct && isEating) -28f * sin(sceneTime * 7.5f).let { abs(it) } else 0f
+                    val clayCustomer = spriteAtlas?.customerFor(order.customer)
+                    if (clayCustomer != null) {
+                        val isWalking = !isDeliveryAct && customerWalkProgress < 0.99f
+                        val walkBob = if (isWalking) abs(sin(customerWalkProgress * PI.toFloat() * 6f)) * 16f else 0f
+                        val jumpHeight = happyJump * (if (isDeliveryAct && isCheckoutComplete) 42f else 28f)
+                        val breath = sin(sceneTime * 3.0f) * 0.025f
+                        val chewSquash = if (isDeliveryAct && isEating) sin(sceneTime * 18.5f) * 0.07f else 0f
+                        val bounceSquash = when {
+                            isDeliveryAct && deliveryLanded -> sin(sceneTime * (if (isCheckoutComplete) 14.4f else 10f)) * 0.045f + chewSquash
+                            else -> 0f
+                        }
+                        val waveTilt = when {
+                            isDeliveryAct && isEating -> -6.5f * abs(sin(sceneTime * 8.2f))
+                            isDeliveryAct && isCheckoutComplete -> sin(sceneTime * 7.5f) * 4.5f
+                            !isDeliveryAct && customerWalkProgress > 0.8f -> sin(sceneTime * 4.2f) * 2.6f
+                            else -> sin(sceneTime * 2.2f) * 1.2f
+                        }
+                        val pivotY = 446f - jumpHeight - walkBob
+                        // Soft contact shadow on countertop behind display rail
+                        drawOval(
+                            color = Color(0x40261308),
+                            topLeft = Offset(custX + eatLeanX - 96f, 434f),
+                            size = Size(192f, 26f)
+                        )
+                        translate(left = custX + eatLeanX, top = pivotY) {
+                            rotate(degrees = waveTilt, pivot = Offset.Zero) {
+                                scale(
+                                    scaleX = 1f - breath - bounceSquash,
+                                    scaleY = 1f + breath + bounceSquash,
+                                    pivot = Offset.Zero
+                                ) {
+                                    // Crisp 3D clay customer keeping painted face 100% clean
+                                    drawSpriteFit(
+                                        image = clayCustomer,
+                                        center = Offset.Zero,
+                                        maxWidth = 282f,
+                                        maxHeight = 282f,
+                                        bottomAlignY = 0f
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val custLookX: Float
+                        val custLookY: Float
+                        when {
+                            !isDeliveryAct && isDroppingInChute -> { custLookX = 0.9f; custLookY = -0.1f }
+                            !isDeliveryAct && customerWalkProgress > 0.8f -> { custLookX = 0.72f; custLookY = -0.35f }
+                            !isDeliveryAct -> { custLookX = 0.5f; custLookY = 0f }
+                            isDeliveryAct && !deliveryLanded -> { custLookX = -0.68f; custLookY = -0.62f }
+                            isDeliveryAct && coinsDispatched > 0 && !isCheckoutComplete -> { custLookX = 0.78f; custLookY = 0.1f }
+                            isDeliveryAct && isCheckoutComplete -> { custLookX = 0.15f; custLookY = -0.1f }
+                            else -> { custLookX = -0.58f; custLookY = 0.25f }
+                        }
+                        drawCustomer(
+                            type = order.customer,
+                            centerX = custX,
+                            centerY = 342f,
+                            sizeRadius = 92f,
+                            wavePhase = sceneTime * (if (isDeliveryAct) 7.5f else 4.2f),
+                            happyJump = happyJump,
+                            isBlinking = (sin(sceneTime * 0.85f) > 0.96f),
+                            isExcited = isDeliveryAct && deliveryLanded,
+                            lookDirX = custLookX,
+                            lookDirY = custLookY,
+                            breathPhase = sceneTime * 3.0f
+                        )
                     }
-                    drawCustomer(
-                        type = order.customer,
-                        centerX = custX,
-                        centerY = 342f,
-                        sizeRadius = 92f,
-                        wavePhase = sceneTime * (if (isDeliveryAct) 7.5f else 4.2f),
-                        happyJump = happyJump,
-                        isBlinking = (sin(sceneTime * 0.85f) > 0.96f),
-                        isExcited = isDeliveryAct && deliveryLanded,
-                        lookDirX = custLookX,
-                        lookDirY = custLookY,
-                        breathPhase = sceneTime * 3.0f
-                    )
+
+                    // 2b. Optional Little Baker Host behind opposite side of counter (skipped cleanly if absent)
+                    val bakerChef = spriteAtlas?.bakerChef
+                    if (bakerChef != null) {
+                        val bakerX = 775f
+                        val bakerExcited = isDroppingInChute || coinsDispatched > 0 || isCheckoutComplete
+                        val bakerJump = if (bakerExcited) abs(sin(sceneTime * 7.8f)) * 22f else 0f
+                        val bakerBreath = sin(sceneTime * 2.8f + 1.1f) * 0.025f
+                        val bakerTilt = if (bakerExcited) sin(sceneTime * 7.2f) * 4.5f else sin(sceneTime * 1.9f) * 1.4f
+                        val bakerBaseY = 446f - bakerJump
+                        drawOval(
+                            color = Color(0x3C261308),
+                            topLeft = Offset(bakerX - 78f, 434f),
+                            size = Size(156f, 22f)
+                        )
+                        translate(left = bakerX, top = bakerBaseY) {
+                            rotate(degrees = bakerTilt, pivot = Offset.Zero) {
+                                scale(
+                                    scaleX = 1f - bakerBreath,
+                                    scaleY = 1f + bakerBreath,
+                                    pivot = Offset.Zero
+                                ) {
+                                    drawSpriteFit(
+                                        image = bakerChef,
+                                        center = Offset.Zero,
+                                        maxWidth = 235f,
+                                        maxHeight = 235f,
+                                        bottomAlignY = 0f
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // 3. Act 1 Visual Order Bubble (zero reading needed!)
                     if (!isDeliveryAct && customerWalkProgress > 0.8f && !isDroppingInChute) {
-                        drawOrderBubble(order, sceneTime)
+                        drawOrderBubble(order, sceneTime, spriteAtlas)
                     }
 
                     // 4. Ceiling Glass Delivery Pipe (left side of counter)
@@ -515,8 +796,8 @@ fun StorefrontScene(
                         drawSideBakingChute(sceneTime, isDroppingInChute)
                     }
 
-                    // 6. Glass Pastry Display Counter & Shelves
-                    drawStorefrontCounter()
+                    // 6. Glass Pastry Display Counter & Walnut Countertop
+                    drawStorefrontCounter(useWalnutStyle = plumBackdrop != null)
 
                     // 7. Fancy Serving Plate / Glass Dome on Left Counter (Act 3!)
                     drawServingPlateAndDome(
@@ -545,39 +826,47 @@ fun StorefrontScene(
                             toppings = emptyList(),
                             centerX = px,
                             centerY = py,
-                            radius = 48f,
+                            radius = if (spriteAtlas?.pastryRawDough != null) 56f else 48f,
                             rotationRad = t * 5f,
                             squashX = 0.88f,
                             squashY = 1.16f,
                             isExcited = true,
                             frosting = order.frosting,
                             showFrosting = false,
-                            bakeStage = BakeStage.RAW_DOUGH
+                            bakeStage = BakeStage.RAW_DOUGH,
+                            spriteAtlas = spriteAtlas
                         )
                     }
 
                     // 9. Act 3 Finished Pastry Shooting Out Ceiling Pipe onto Dome Plate!
                     if (isDeliveryAct) {
+                        val hasBakedClay = spriteAtlas?.bakedPastryFor(selectedCharacter) != null
                         val t = deliveryProgress.coerceIn(0f, 1f)
                         val px = 278f
+                        val landY = if (hasBakedClay) 365f else 377f
+                        val biteHop = sin(biteBounceAnim * PI.toFloat()) * 16f
+                        val biteScale = if (t < 1f) 1f else pastryDisplayScale
+                        val biteSquash = sin(biteBounceAnim * PI.toFloat() * 2f) * biteBounceAnim * 0.14f
                         val py = if (t < 1f) {
-                            95f + t * t * 282f
+                            95f + t * t * (landY - 95f)
                         } else {
-                            377f - abs(sin(sceneTime * 3.8f)) * (if (isCheckoutComplete) 12f else 6f)
+                            landY + (1f - biteScale) * 26f - biteHop - abs(sin(sceneTime * 3.8f)) * (if (isCheckoutComplete) 12f else 6f)
                         }
                         drawBakeryCharacter(
                             type = selectedCharacter,
                             toppings = deliveredToppings,
                             centerX = px,
                             centerY = py,
-                            radius = 50f,
-                            squashX = if (t < 1f) 0.86f else 1f,
-                            squashY = if (t < 1f) 1.18f else 1f,
+                            radius = (if (hasBakedClay) 58f else 50f) * biteScale,
+                            squashX = if (t < 1f) 0.86f else (1f + biteSquash),
+                            squashY = if (t < 1f) 1.18f else (1f - biteSquash),
                             isExcited = deliveryLanded,
                             frosting = deliveredFrosting,
                             showFrosting = true,
                             bakeStage = deliveredBakeStage,
-                            breathPhase = sceneTime * 3.8f
+                            breathPhase = sceneTime * 3.8f,
+                            spriteAtlas = spriteAtlas,
+                            showContactShadow = deliveryLanded && hasBakedClay
                         )
                     }
 
@@ -589,7 +878,10 @@ fun StorefrontScene(
                         drawerOpen = registerOpenAnim,
                         receiptAnim = receiptAnim,
                         pulseAttention = isDeliveryAct && deliveryLanded && coinsDispatched < 3,
-                        time = sceneTime
+                        time = sceneTime,
+                        spriteAtlas = spriteAtlas,
+                        bounceAnim = registerBounceAnim,
+                        chimeArcAnim = chimeArcAnim
                     )
 
                     // 11. 3 Big Shiny Gold Coins on Counter (Act 3 interactive checkout!)
@@ -622,8 +914,10 @@ fun StorefrontScene(
                     drawFloatingHearts(hearts)
                     drawStorefrontParticles(particles)
 
-                    // 13. Top Scalloped Lavender/Cream Striped Awning
-                    drawStripedAwning(sceneTime)
+                    // 13. Top Scalloped Lavender/Cream Striped Awning (vector fallback only)
+                    if (plumBackdrop == null) {
+                        drawStripedAwning(sceneTime)
+                    }
                 }
             }
         }
@@ -762,16 +1056,18 @@ fun StorefrontScene(
                                     .size(68.dp)
                                     .testTag("order_char_${type.name.lowercase()}")
                             ) {
-                                Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                                    val useClay = spriteAtlas?.bakedPastryFor(type) != null
                                     drawBakeryCharacter(
                                         type = type,
                                         toppings = emptyList(),
                                         centerX = size.width * 0.5f,
-                                        centerY = size.height * 0.54f,
-                                        radius = size.minDimension * 0.42f,
+                                        centerY = size.height * 0.52f,
+                                        radius = size.minDimension * (if (useClay) 0.45f else 0.42f),
                                         frosting = order.frosting,
                                         showFrosting = false,
-                                        bakeStage = BakeStage.RAW_DOUGH
+                                        bakeStage = BakeStage.GOLDEN_BAKED,
+                                        spriteAtlas = spriteAtlas
                                     )
                                 }
                             }
@@ -1005,7 +1301,7 @@ private fun DrawScope.drawStripedAwning(time: Float) {
     drawLine(LavenderDeep.copy(alpha = 0.25f), Offset(0f, 64f), Offset(STOREFRONT_WIDTH, 64f), strokeWidth = 4f)
 }
 
-private fun DrawScope.drawOrderBubble(order: OrderDef, time: Float) {
+private fun DrawScope.drawOrderBubble(order: OrderDef, time: Float, spriteAtlas: SpriteAtlas? = null) {
     val bx = 768f
     val by = 212f + sin(time * 2.8f) * 6f
     val bw = 270f
@@ -1025,15 +1321,18 @@ private fun DrawScope.drawOrderBubble(order: OrderDef, time: Float) {
     drawRoundRect(FrostingWhite, Offset(bx - bw * 0.5f, by - bh * 0.5f), Size(bw, bh), CornerRadius(52f, 52f))
     drawRoundRect(LavenderPrimary, Offset(bx - bw * 0.5f, by - bh * 0.5f), Size(bw, bh), CornerRadius(52f, 52f), style = Stroke(6f))
 
-    // Target decorated pastry inside bubble (zero reading required!)
+    // Target decorated 3D clay pastry inside bubble (zero reading required!)
+    val hasClay = spriteAtlas?.bakedPastryFor(order.character) != null
     drawBakeryCharacter(
         type = order.character,
         toppings = listOf(order.topping),
         centerX = bx - 52f,
         centerY = by + 6f,
-        radius = 48f,
+        radius = if (hasClay) 52f else 48f,
         frosting = order.frosting,
-        showFrosting = true
+        showFrosting = true,
+        bakeStage = BakeStage.GOLDEN_BAKED,
+        spriteAtlas = spriteAtlas
     )
 
     // Visual frosting color swatch + topping badge side-by-side
@@ -1099,8 +1398,79 @@ private fun DrawScope.drawSideBakingChute(time: Float, active: Boolean) {
     drawPath(path, if (active) HoneyGold else MintDeep, style = Stroke(7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-private fun DrawScope.drawStorefrontCounter() {
-    // Lower pastel mint & cream front cabinet with subtle vertical shading
+private fun DrawScope.drawStorefrontCounter(useWalnutStyle: Boolean = false) {
+    if (useWalnutStyle) {
+        // Deep warm cocoa lower cabinet harmonizing with the 3D plum bakery diorama
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF4B2D20), Color(0xFF2D1912))),
+            topLeft = Offset(0f, 445f),
+            size = Size(STOREFRONT_WIDTH, 275f)
+        )
+        // Subtle recessed walnut wood grain paneling
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF3E2318), Color(0xFF2B1710))),
+            topLeft = Offset(32f, 480f),
+            size = Size(1216f, 204f),
+            cornerRadius = CornerRadius(24f, 24f)
+        )
+        drawRoundRect(HoneyGold.copy(alpha = 0.52f), Offset(32f, 480f), Size(1216f, 204f), CornerRadius(24f, 24f), style = Stroke(4.5f))
+        // Tinted showcase glass reflections
+        listOf(220f, 480f, 760f, 1020f).forEach { gx ->
+            drawLine(FrostingWhite.copy(alpha = 0.14f), Offset(gx, 496f), Offset(gx - 55f, 666f), strokeWidth = 14f, cap = StrokeCap.Round)
+        }
+        // Decorative warm pastries gleaming behind antique glass
+        listOf(165f, 255f, 345f, 940f, 1030f, 1120f).forEachIndexed { idx, mx ->
+            val plateY = 582f
+            drawOval(Color(0x45160A05), Offset(mx - 28f, plateY + 2f), Size(56f, 12f))
+            drawOval(FrostingWhite.copy(alpha = 0.90f), Offset(mx - 28f, plateY - 4f), Size(56f, 14f))
+            drawOval(HoneyGold.copy(alpha = 0.55f), Offset(mx - 28f, plateY - 4f), Size(56f, 14f), style = Stroke(2f))
+            when (idx % 3) {
+                0 -> {
+                    drawRoundRect(CaramelWoodLight, Offset(mx - 15f, plateY - 22f), Size(30f, 20f), CornerRadius(6f, 6f))
+                    drawCircle(LavenderBright, radius = 16f, center = Offset(mx, plateY - 28f))
+                    drawCircle(StrawberryTertiary, radius = 5.5f, center = Offset(mx, plateY - 44f))
+                }
+                1 -> {
+                    drawCircle(StrawberryBright, radius = 18f, center = Offset(mx, plateY - 20f))
+                    drawCircle(Color(0xFF3E2318), radius = 6.5f, center = Offset(mx, plateY - 20f))
+                    drawCircle(FrostingWhite.copy(alpha = 0.72f), radius = 3.5f, center = Offset(mx - 7f, plateY - 27f))
+                }
+                else -> {
+                    drawRoundRect(CaramelWoodLight, Offset(mx - 18f, plateY - 16f), Size(36f, 14f), CornerRadius(5f, 5f))
+                    drawRoundRect(MintBright, Offset(mx - 15f, plateY - 26f), Size(30f, 12f), CornerRadius(6f, 6f))
+                    drawCircle(StrawberryBright, radius = 5f, center = Offset(mx - 5f, plateY - 30f))
+                    drawCircle(LavenderPrimary, radius = 5f, center = Offset(mx + 6f, plateY - 30f))
+                }
+            }
+        }
+        // Soft cast shadow beneath dark walnut countertop overhang
+        drawRect(Color(0x58120704), Offset(0f, 456f), Size(STOREFRONT_WIDTH, 18f))
+        // Chunky 2.5D dark walnut wood countertop plank
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF8C5A3C), Color(0xFF633B25), Color(0xFF3F2316))),
+            topLeft = Offset(-8f, 420f),
+            size = Size(STOREFRONT_WIDTH + 16f, 40f),
+            cornerRadius = CornerRadius(14f, 14f)
+        )
+        // Subtle warm wood grain streaks
+        listOf(433f, 444f, 452f).forEachIndexed { idx, gy ->
+            val ox = idx * 80f
+            drawLine(
+                color = Color(0x28F6D5B0),
+                start = Offset(30f + ox, gy),
+                end = Offset(STOREFRONT_WIDTH - 40f - ox * 0.5f, gy),
+                strokeWidth = 2.5f,
+                cap = StrokeCap.Round
+            )
+        }
+        // Beveled warm top highlight & antique brass edge trim
+        drawRoundRect(Color(0x50FFE2C2), Offset(0f, 424f), Size(STOREFRONT_WIDTH, 9f), CornerRadius(5f, 5f))
+        drawLine(Color(0xFF28140C), Offset(0f, 460f), Offset(STOREFRONT_WIDTH, 460f), strokeWidth = 5f)
+        drawLine(HoneyGold.copy(alpha = 0.72f), Offset(0f, 466f), Offset(STOREFRONT_WIDTH, 466f), strokeWidth = 2.5f)
+        return
+    }
+
+    // Lower pastel mint & cream front cabinet with subtle vertical shading (fallback)
     drawRect(
         brush = Brush.verticalGradient(listOf(MintSoft, Color(0xFFD5F3E9))),
         topLeft = Offset(0f, 445f),
@@ -1212,7 +1582,10 @@ private fun DrawScope.drawVintageCashRegister(
     drawerOpen: Float,
     receiptAnim: Float,
     pulseAttention: Boolean,
-    time: Float
+    time: Float,
+    spriteAtlas: SpriteAtlas? = null,
+    bounceAnim: Float = 0f,
+    chimeArcAnim: Float = 0f
 ) {
     // Attention halo when coins are ready to tap!
     if (pulseAttention) {
@@ -1220,7 +1593,85 @@ private fun DrawScope.drawVintageCashRegister(
         drawCircle(HoneyGold.copy(alpha = 0.22f + pulse * 0.24f), radius = 110f + pulse * 14f, center = Offset(centerX, counterY - 78f))
     }
 
-    // Curly paper receipt emerging out the top slot when checkout completes!
+    val clayRegister = spriteAtlas?.propCashRegister
+    if (clayRegister != null) {
+        // Grounded contact shadow on walnut counter
+        drawOval(
+            color = Color(0x521F0E06),
+            topLeft = Offset(centerX - 108f, counterY - 12f),
+            size = Size(216f, 28f)
+        )
+
+        // Curly paper receipt emerging smoothly from the top-left receipt slot!
+        if (receiptAnim > 0.02f) {
+            val rh = 94f * receiptAnim
+            val rx = centerX - 84f
+            val ry = counterY - 178f - rh
+            val curl = sin(time * 4.2f) * 5f
+            drawRoundRect(
+                color = FrostingWhite,
+                topLeft = Offset(rx + curl * 0.35f, ry),
+                size = Size(48f, rh + 16f),
+                cornerRadius = CornerRadius(6f, 6f)
+            )
+            drawRoundRect(
+                color = CocoaInk.copy(alpha = 0.26f),
+                topLeft = Offset(rx + curl * 0.35f, ry),
+                size = Size(48f, rh + 16f),
+                cornerRadius = CornerRadius(6f, 6f),
+                style = Stroke(2.5f)
+            )
+            if (rh > 26f) {
+                drawLine(LavenderSoft, Offset(rx + 9f + curl * 0.35f, ry + 16f), Offset(rx + 39f + curl * 0.35f, ry + 16f), strokeWidth = 4f, cap = StrokeCap.Round)
+                drawLine(LavenderSoft, Offset(rx + 9f + curl * 0.35f, ry + 30f), Offset(rx + 34f + curl * 0.35f, ry + 30f), strokeWidth = 4f, cap = StrokeCap.Round)
+                drawHeart(Offset(rx + 24f + curl * 0.35f, ry + 56f.coerceAtMost(rh - 6f)), 10f, StrawberryTertiary)
+            }
+        }
+
+        // Snappy squash-and-stretch bounce anchored at the register base
+        val springWave = sin(bounceAnim * PI.toFloat() * 2.5f) * bounceAnim
+        val sx = 1f + springWave * 0.14f
+        val sy = 1f - springWave * 0.14f
+        translate(left = centerX, top = counterY + 2f) {
+            scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero) {
+                drawSpriteFit(
+                    image = clayRegister,
+                    center = Offset.Zero,
+                    maxWidth = 236f,
+                    maxHeight = 224f,
+                    bottomAlignY = 0f
+                )
+            }
+        }
+
+        // Golden chime arcs radiating from the right-side brass bell on coin collection & checkout!
+        if (chimeArcAnim > 0.02f) {
+            val bellCenter = Offset(centerX + 76f, counterY - 148f)
+            val expand = 1f - chimeArcAnim
+            val alpha = chimeArcAnim.coerceIn(0f, 1f)
+            for (ring in 0..1) {
+                val r = 24f + expand * 52f + ring * 18f
+                drawArc(
+                    color = HoneyGold.copy(alpha = alpha * (1f - ring * 0.32f)),
+                    startAngle = -58f,
+                    sweepAngle = 76f,
+                    useCenter = false,
+                    topLeft = Offset(bellCenter.x - r, bellCenter.y - r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(width = 6f - ring * 2f, cap = StrokeCap.Round)
+                )
+            }
+            drawCandyStar(
+                Offset(bellCenter.x + 28f + expand * 24f, bellCenter.y - 26f - expand * 16f),
+                12f * alpha + 4f,
+                FrostingWhite.copy(alpha = alpha),
+                HoneyGold.copy(alpha = alpha)
+            )
+        }
+        return
+    }
+
+    // Curly paper receipt emerging out the top slot when checkout completes! (vector fallback)
     if (receiptAnim > 0.02f) {
         val rh = 96f * receiptAnim
         val rx = centerX + 26f

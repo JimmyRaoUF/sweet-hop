@@ -261,35 +261,34 @@ fun DrawScope.drawVacuumPipeGlassFront(pipe: VacuumPipeRuntime, time: Float) {
         style = Stroke(width = r * 1.62f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // Crisp curving white specular reflection streaks along the upper glass wall!
-    val streakCount = (pipe.totalLength / 88f).toInt().coerceIn(4, 24)
+    // Crisp double white specular reflection ribbons curving smoothly along the glass wall!
+    val streakCount = (pipe.totalLength / 68f).toInt().coerceIn(6, 30)
     for (i in 0 until streakCount) {
-        val t0 = (i.toFloat() + 0.14f) / streakCount
-        val t1 = (i.toFloat() + 0.72f) / streakCount
-        if (t1 >= 0.99f) continue
+        val t0 = (i.toFloat() + 0.04f) / streakCount
+        val t1 = (i.toFloat() + 0.96f) / streakCount
+        if (t1 >= 0.995f) continue
         val s0 = pipe.sampleAt(t0)
         val s1 = pipe.sampleAt(t1)
-        val nx0 = -sin(s0.angleRad) * r * 0.54f
-        val ny0 = cos(s0.angleRad) * r * 0.54f
-        val nx1 = -sin(s1.angleRad) * r * 0.54f
-        val ny1 = cos(s1.angleRad) * r * 0.54f
+        val nx0 = -sin(s0.angleRad) * r
+        val ny0 = cos(s0.angleRad) * r
+        val nx1 = -sin(s1.angleRad) * r
+        val ny1 = cos(s1.angleRad) * r
+        // Primary bold upper glass reflection ribbon
         drawLine(
-            color = FrostingWhite.copy(alpha = 0.62f),
-            start = Offset(s0.position.x - nx0, s0.position.y - ny0),
-            end = Offset(s1.position.x - nx1, s1.position.y - ny1),
-            strokeWidth = 8.5f,
+            color = FrostingWhite.copy(alpha = 0.72f),
+            start = Offset(s0.position.x - nx0 * 0.56f, s0.position.y - ny0 * 0.56f),
+            end = Offset(s1.position.x - nx1 * 0.56f, s1.position.y - ny1 * 0.56f),
+            strokeWidth = 9.5f,
             cap = StrokeCap.Round
         )
-        // Secondary thinner glint on lower glass edge
-        if (i % 2 == 0) {
-            drawLine(
-                color = FrostingWhite.copy(alpha = 0.34f),
-                start = Offset(s0.position.x + nx0 * 1.1f, s0.position.y + ny0 * 1.1f),
-                end = Offset(s1.position.x + nx1 * 1.1f, s1.position.y + ny1 * 1.1f),
-                strokeWidth = 4f,
-                cap = StrokeCap.Round
-            )
-        }
+        // Secondary sleek lower glass reflection ribbon
+        drawLine(
+            color = FrostingWhite.copy(alpha = 0.42f),
+            start = Offset(s0.position.x + nx0 * 0.50f, s0.position.y + ny0 * 0.50f),
+            end = Offset(s1.position.x + nx1 * 0.50f, s1.position.y + ny1 * 0.50f),
+            strokeWidth = 4.5f,
+            cap = StrokeCap.Round
+        )
     }
 
     // Moving glass bulge right around the zipping pastry!
@@ -320,38 +319,65 @@ fun DrawScope.drawVacuumPipeGlassFront(pipe: VacuumPipeRuntime, time: Float) {
         drawCandyStar(starOffset, 12f, HoneyGold, FrostingWhite, time * 140f)
     }
 
-    // Crisp riveted brass/lavender coupling joints along the tube
-    val jointCount = (pipe.totalLength / 310f).toInt().coerceIn(2, 6)
+    // Heavy bolted brass flange rings at coupling joints & flared tube ends!
+    val jointCount = (pipe.totalLength / 280f).toInt().coerceIn(2, 7)
     for (j in 0..jointCount) {
         val t = j.toFloat() / jointCount
         val sample = pipe.sampleAt(t)
         val deg = sample.angleRad * 180f / PI.toFloat()
         val isEnd = j == 0 || j == jointCount
         rotate(degrees = deg, pivot = sample.position) {
-            val w = if (isEnd) 28f else 20f
-            val h = if (isEnd) r * 2.52f else r * 2.22f
-            val brush = if (isEnd) {
-                Brush.verticalGradient(listOf(Color(0xFFFFE994), HoneyGold, HoneyGoldDeep))
-            } else {
-                Brush.verticalGradient(listOf(FrostingWhite, LavenderBright, LavenderPrimary))
-            }
-            val stroke = if (isEnd) HoneyGoldDeep else LavenderDeep
+            val w = if (isEnd) 34f else 28f
+            val h = if (isEnd) r * 2.66f else r * 2.38f
+            // Flange drop shadow
             drawRoundRect(
-                brush = brush,
-                topLeft = Offset(sample.position.x - w * 0.5f, sample.position.y - h * 0.5f),
+                color = Color(0x40261308),
+                topLeft = Offset(sample.position.x - w * 0.5f + 2f, sample.position.y - h * 0.5f + 4f),
                 size = Size(w, h),
-                cornerRadius = CornerRadius(10f, 10f)
+                cornerRadius = CornerRadius(9f, 9f)
             )
+            // Brushed antique brass body
             drawRoundRect(
-                color = stroke,
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFFFF0A8), HoneyGold, Color(0xFFC48210), Color(0xFF7D4B08))
+                ),
                 topLeft = Offset(sample.position.x - w * 0.5f, sample.position.y - h * 0.5f),
                 size = Size(w, h),
-                cornerRadius = CornerRadius(10f, 10f),
+                cornerRadius = CornerRadius(9f, 9f)
+            )
+            // Center groove seam separating bolted halves
+            drawLine(
+                color = Color(0xFF5A3405).copy(alpha = 0.65f),
+                start = Offset(sample.position.x, sample.position.y - h * 0.48f),
+                end = Offset(sample.position.x, sample.position.y + h * 0.48f),
+                strokeWidth = 2.5f
+            )
+            // Top glossy bevel highlight
+            drawRoundRect(
+                color = FrostingWhite.copy(alpha = 0.52f),
+                topLeft = Offset(sample.position.x - w * 0.36f, sample.position.y - h * 0.46f),
+                size = Size(w * 0.72f, 6f),
+                cornerRadius = CornerRadius(3f, 3f)
+            )
+            // Dark bronze rounded outline
+            drawRoundRect(
+                color = Color(0xFF4A2A08),
+                topLeft = Offset(sample.position.x - w * 0.5f, sample.position.y - h * 0.5f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(9f, 9f),
                 style = Stroke(width = 4f)
             )
-            // Little metallic rivets
-            drawCircle(FrostingWhite.copy(alpha = 0.85f), radius = 3.5f, center = Offset(sample.position.x, sample.position.y - h * 0.34f))
-            drawCircle(FrostingWhite.copy(alpha = 0.85f), radius = 3.5f, center = Offset(sample.position.x, sample.position.y + h * 0.34f))
+            // Heavy raised metallic bolt heads along both flange collars
+            val boltRows = if (isEnd) listOf(-0.38f, -0.14f, 0.14f, 0.38f) else listOf(-0.36f, 0f, 0.36f)
+            boltRows.forEach { ry ->
+                val by = sample.position.y + h * ry
+                listOf(-w * 0.24f, w * 0.24f).forEach { ox ->
+                    val bx = sample.position.x + ox
+                    drawCircle(Color(0xFF4A2A08), radius = 4.6f, center = Offset(bx, by))
+                    drawCircle(Color(0xFFFFD866), radius = 3.2f, center = Offset(bx, by))
+                    drawCircle(FrostingWhite.copy(alpha = 0.85f), radius = 1.2f, center = Offset(bx - 0.9f, by - 0.9f))
+                }
+            }
         }
     }
 

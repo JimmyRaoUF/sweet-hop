@@ -75,6 +75,23 @@ class Particle(
     var gravityScale: Float = 1f
 )
 
+data class HintTarget(
+    val x: Float,
+    val y: Float,
+    val ringRadius: Float,
+    val isStationOrLever: Boolean = false
+)
+
+class CloudRescueState(
+    val startX: Float,
+    val startY: Float,
+    val targetX: Float,
+    val targetY: Float,
+    val duration: Float = 1.35f,
+    var progress: Float = 0f,
+    var sparkleTimer: Float = 0f
+)
+
 class GameEngine(
     private val soundManager: SoundManager
 ) {
@@ -131,6 +148,23 @@ class GameEngine(
         private set
     var elapsedTime: Float = 0f
     var frameCounter: Long = 0L
+
+    // Smart Help Hint & Magic Cloud Rescue state (toddler-friendly solo assist)
+    var activeHintTarget: HintTarget? = null
+        private set
+    var rescueWindowTimer: Float = 0f
+        private set
+    var hintTriggeredAutomatically: Boolean = false
+        private set
+    var cloudRescue: CloudRescueState? = null
+        private set
+    val isRescueArmed: Boolean
+        get() = activeHintTarget != null && (rescueWindowTimer > 0f || hintTriggeredAutomatically)
+    private var idleHintTimer: Float = 0f
+    private var hintProgressMaxX: Float = 0f
+    private var hintAnchorX: Float = 0f
+    private var hintAnchorY: Float = 0f
+    private var lastAutoHintAnchorX: Float = -999f
 
     val factoryProgress01: Float
         get() = (charX / level.worldWidth).coerceIn(0f, 1f)
@@ -221,10 +255,271 @@ class GameEngine(
         steamEmitTimer = 0f
         flourPuffTimer = 0f
         ambientDripTimer = 0f
+        activeHintTarget = null
+        rescueWindowTimer = 0f
+        hintTriggeredAutomatically = false
+        cloudRescue = null
+        idleHintTimer = 0f
+        hintProgressMaxX = levelDef.spawnX
+        hintAnchorX = levelDef.spawnX
+        hintAnchorY = levelDef.spawnY
+        lastAutoHintAnchorX = -999f
 
         resetCharacterToCheckpoint(playSound = false, fromLevelStart = true)
         camera.snapTo(charX, charY)
         onStarsChangedCallback?.invoke(0, totalStars)
+    }
+
+    /**
+     * Instantly resets the current level's contraptions and pops the pastry back to the level start
+     * with a playful cloud puff and chime (no harsh screen flash).
+     */
+    fun restartLevelFromStart() {
+        loadLevel(
+            levelDef = level,
+            character = characterType,
+            defaultFrosting = appliedFrosting
+        )
+        soundManager.playWheelChime()
+        soundManager.playGiggle()
+        spawnCloudPuff(charX, charY)
+        spawnSparkles(charX, charY, HoneyGold, 12)
+    }
+
+    /**
+     * Smart Help & Magic Rescue button action:
+     * - First tap: highlights next relevant contraption with pulsing golden ring + pointing hand
+     *   and opens a 4-second Magic Rescue window.
+     * - Second tap within 4 seconds (or tap while auto-hint is active): summons a smiling fluffy
+     *   cloud to gently lift the pastry to the next safe platform, contraption, or checkpoint!
+     */
+    fun triggerSmartHelp() {
+        if (isFinished || cloudRescue != null || activePipe != null) return
+
+        // If waiting in an oven, let it finish baking right away with a happy ding!
+        activeStation?.let { st ->
+            if (st.def.type == StationType.OVEN) {
+                finishOvenBake(st)
+                clearHint()
+                return
+            }
+        }
+
+        val secondTapReady = activeHintTarget != null &&
+            (rescueWindowTimer > 0f || hintTriggeredAutomatically)
+        if (secondTapReady) {
+            summonMagicCloudRescue()
+            return
+        }
+
+        val target = findNextHintTarget()
+        activeHintTarget = target
+        hintTriggeredAutomatically = false
+        rescueWindowTimer = 4.0f
+        soundManager.playWheelChime()
+        spawnSparkles(target.x, target.y, HoneyGold, 10)
+    }
+
+    private fun clearHint() {
+        activeHintTarget = null
+        rescueWindowTimer = 0f
+        hintTriggeredAutomatically = false
+    }
+
+    private fun notifyPlayerActivity() {
+        idleHintTimer = 0f
+        lastAutoHintAnchorX = -999f
+        hintAnchorX = charX
+        hintAnchorY = charY
+        if (activeHintTarget != null) {
+            clearHint()
+        }
+    }
+
+    private fun findNextHintTarget(): HintTarget {
+        // 1. Inside an interactive station awaiting a tap
+        activeStation?.let { st ->
+            return HintTarget(
+                x = st.def.x,
+                y = st.def.topY + (if (st.def.type == StationType.FROSTING_PRESS) 138f else 98f),
+                ringRadius = 90f,
+                isStationOrLever = true
+            )
+        }
+
+        // 2. Held by an overhead crane
+        cranes.firstOrNull { it.holdCharacter }?.let { crane ->
+            return HintTarget(crane.trolleyX, crane.hookY, 76f)
+        }
+
+        // 3. Ready on a spring plunger
+        activePlunger?.let { sp ->
+            return HintTarget(sp.def.x + sp.def.width * 0.5f, sp.def.y, 82f)
+        }
+
+        // 4. Blocked by a closed gate or lowered bridge -> highlight its button!
+        val blockingGate = gates.firstOrNull {
+            it.openProgress < 0.7f && it.def.x >= charX - 80f && it.def.x <= charX + 520f
+        }
+        if (blockingGate != null) {
+            buttons.find { it.def.targetId == blockingGate.def.id }?.let { btn ->
+                return HintTarget(btn.def.centerX, btn.def.centerY, btn.def.radius + 26f)
+            }
+        }
+        val loweredBridge = bridges.firstOrNull {
+            it.raisedProgress < 0.7f && it.def.x >= charX - 120f && it.def.x <= charX + 560f
+        }
+        if (loweredBridge != null) {
+            buttons.find { it.def.targetId == loweredBridge.def.id }?.let { btn ->
+                return HintTarget(btn.def.centerX, btn.def.centerY, btn.def.radius + 26f)
+            }
+        }
+
+        // 5. Gather nearby interactive contraptions along the route and pick the closest ahead!
+        val candidates = mutableListOf<Pair<Float, HintTarget>>()
+
+        buttons.forEach { btn ->
+            if (!btn.isActive && btn.def.centerX in (charX - 240f)..(charX + 820f)) {
+                candidates.add(abs(btn.def.centerX - charX) to HintTarget(btn.def.centerX, btn.def.centerY, btn.def.radius + 24f))
+            }
+        }
+        stations.forEach { st ->
+            if (!st.completed && st.def.type != StationType.OVEN && st.def.x in (charX - 120f)..(charX + 760f)) {
+                val ty = st.def.topY + (if (st.def.type == StationType.FROSTING_PRESS) 138f else 98f)
+                candidates.add(abs(st.def.x - charX) to HintTarget(st.def.x, ty, 88f, isStationOrLever = true))
+            }
+        }
+        conveyors.forEach { conv ->
+            val cx = conv.def.x + conv.def.width * 0.5f
+            if (!conv.movingRight && cx in (charX - 240f)..(charX + 680f)) {
+                candidates.add(abs(cx - charX) to HintTarget(cx, conv.def.y, 82f))
+            }
+        }
+        seesaws.forEach { ss ->
+            if (!ss.tiltRight && ss.def.pivotX in (charX - 180f)..(charX + 680f)) {
+                candidates.add(abs(ss.def.pivotX - charX) to HintTarget(ss.def.pivotX, ss.def.pivotY, 82f))
+            }
+        }
+        elevators.forEach { elev ->
+            val ex = elev.def.x + elev.def.width * 0.5f
+            if (elev.progress < 0.85f && ex in (charX - 180f)..(charX + 680f)) {
+                candidates.add(abs(ex - charX) to HintTarget(ex, elev.currentY, 76f))
+            }
+        }
+        springPlungers.forEach { sp ->
+            val sx = sp.def.x + sp.def.width * 0.5f
+            if (sx in (charX - 140f)..(charX + 680f)) {
+                candidates.add(abs(sx - charX) to HintTarget(sx, sp.def.y, 80f))
+            }
+        }
+        trampolines.forEach { tr ->
+            val tx = tr.def.x + tr.def.width * 0.5f
+            if (tx in (charX - 120f)..(charX + 620f)) {
+                candidates.add(abs(tx - charX) to HintTarget(tx, tr.def.y, 74f))
+            }
+        }
+        ferrisWheels.forEach { fw ->
+            if (fw.def.centerX in (charX - 140f)..(charX + 700f)) {
+                candidates.add(abs(fw.def.centerX - charX) to HintTarget(fw.def.centerX, fw.def.centerY, 88f))
+            }
+        }
+
+        val nearest = candidates.minByOrNull { it.first }?.second
+        if (nearest != null) return nearest
+
+        // Fallback: highlight the pastry itself so the child can tap to hop happily
+        return HintTarget(charX, charY, 68f)
+    }
+
+    private fun summonMagicCloudRescue() {
+        clearHint()
+        idleHintTimer = 0f
+
+        // If politely waiting at a frosting press or topping carousel, apply the yummy decoration first!
+        activeStation?.let { st ->
+            if (st.def.type != StationType.OVEN) {
+                triggerStationAction(st)
+                spawnCloudPuff(charX, charY)
+                return
+            }
+        }
+
+        val (targetX, targetY) = findNextSafeRescueTarget()
+        activeStation?.isHoldingPastry = false
+        activeStation = null
+        activePlunger?.isReadyWithPastry = false
+        activePlunger = null
+        rideElevatorId = null
+        cranes.forEach { it.holdCharacter = false; it.grabCooldown = 0.8f }
+        ferrisWheels.forEach { it.heldCupIndex = -1; it.dropCooldown = 0.8f }
+        isWaiting = false
+        isGrounded = false
+        charVx = 0f
+        charVy = 0f
+
+        cloudRescue = CloudRescueState(
+            startX = charX,
+            startY = charY,
+            targetX = targetX,
+            targetY = targetY,
+            duration = 1.35f
+        )
+        excitedTimer = 1.5f
+        soundManager.playGiggle()
+        soundManager.playWheelChime()
+        spawnCloudPuff(charX, charY)
+        spawnSparkles(charX, charY, HoneyGold, 12)
+    }
+
+    private fun findNextSafeRescueTarget(): Pair<Float, Float> {
+        val minAheadX = charX + 110f
+        val maxX = level.worldWidth - 110f
+
+        // 1. Next uncompleted baking/decorating station ahead
+        stations.filter { !it.completed && it.def.x >= minAheadX }
+            .minByOrNull { it.def.x }?.let { st ->
+                return st.def.x.coerceAtMost(maxX) to (st.def.floorY - CHARACTER_RADIUS - 14f)
+            }
+
+        // 2. Gather safe landing points ahead (platforms, ramps, raised bridges, elevators, vacuum pipes)
+        val spots = mutableListOf<Pair<Float, Float>>()
+
+        level.platforms.forEach { plat ->
+            val lx = (plat.x + 110f).coerceAtMost(plat.x + plat.width * 0.5f)
+            if (lx >= minAheadX) {
+                spots.add(lx to (plat.y - CHARACTER_RADIUS - 14f))
+            } else if (plat.x + plat.width - 70f >= minAheadX + 80f) {
+                spots.add((charX + 260f).coerceAtMost(plat.x + plat.width - 70f) to (plat.y - CHARACTER_RADIUS - 14f))
+            }
+        }
+        level.ramps.forEach { ramp ->
+            val lx = ramp.startX + 48f
+            if (lx >= minAheadX) {
+                spots.add(lx to (ramp.surfaceYAt(lx) - CHARACTER_RADIUS - 14f))
+            }
+        }
+        bridges.forEach { br ->
+            val lx = br.def.x + br.def.width * 0.5f
+            if (br.raisedProgress >= 0.7f && lx >= minAheadX) {
+                spots.add(lx to (br.def.y - CHARACTER_RADIUS - 14f))
+            }
+        }
+        pipes.forEach { pipe ->
+            if (pipe.intakePos.x >= minAheadX) {
+                spots.add(pipe.intakePos.x to pipe.intakePos.y)
+            }
+        }
+
+        spots.minByOrNull { it.first }?.let { (tx, ty) ->
+            return tx.coerceIn(90f, maxX) to ty.coerceIn(180f, level.minSafeY - 120f)
+        }
+
+        // Final fallback: nudge gently forward onto the delivery pipe or next ledge
+        val shopPipe = pipes.firstOrNull { it.def.isShopDelivery }
+        if (shopPipe != null && shopPipe.intakePos.x > charX) {
+            return shopPipe.intakePos.x to shopPipe.intakePos.y
+        }
+        return (charX + 240f).coerceIn(90f, maxX) to (checkpointY - 24f)
     }
 
     fun resetCharacterToCheckpoint(playSound: Boolean = true, fromLevelStart: Boolean = false) {
@@ -376,9 +671,14 @@ class GameEngine(
             elev.previousY = elev.currentY
             val speed = 240f
             val delta = elev.targetProgress - elev.progress
-            if (abs(delta) > 0.002f) {
+            val wasMoving = abs(delta) > 0.002f
+            if (wasMoving) {
                 val maxStep = (speed / max(1f, abs(elev.def.bottomY - elev.def.topY))) * dt
                 elev.progress = if (abs(delta) <= maxStep) elev.targetProgress else elev.progress + maxStep * if (delta > 0f) 1f else -1f
+                if (abs(elev.targetProgress - elev.progress) <= 0.002f) {
+                    elev.progress = elev.targetProgress
+                    soundManager.playElevatorDing()
+                }
             } else {
                 elev.progress = elev.targetProgress
             }
@@ -413,6 +713,97 @@ class GameEngine(
         if (isFinished) {
             updateParticles(dt)
             return
+        }
+
+        // Update 4-second Magic Rescue window & keep hint anchored cleanly to moving contraptions
+        if (rescueWindowTimer > 0f) {
+            rescueWindowTimer = (rescueWindowTimer - dt).coerceAtLeast(0f)
+        }
+        if (activeHintTarget != null) {
+            activeHintTarget = findNextHintTarget()
+        }
+
+        // 0. Magic Cloud Rescue gentle sky-carry!
+        cloudRescue?.let { rescue ->
+            rescue.progress = (rescue.progress + dt / rescue.duration).coerceAtMost(1f)
+            val t = rescue.progress
+            // Smooth cubic ease-in-out
+            val eased = if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).let { it * it * it } * 0.5f
+            val arcLift = sin(t * PI.toFloat()) * 165f
+            val prevX = charX
+            val prevY = charY
+            charX = rescue.startX + (rescue.targetX - rescue.startX) * eased
+            charY = rescue.startY + (rescue.targetY - rescue.startY) * eased - arcLift
+            charVx = (charX - prevX) / dt.coerceAtLeast(0.001f)
+            charVy = (charY - prevY) / dt.coerceAtLeast(0.001f)
+            charRotation = sin(elapsedTime * 5.2f) * 0.08f
+            squashX = 1.0f + sin(elapsedTime * 6f) * 0.05f
+            squashY = 1.0f - sin(elapsedTime * 6f) * 0.05f
+            excitedTimer = 0.6f
+            lookDirX = 0.6f
+            lookDirY = -0.15f
+
+            rescue.sparkleTimer -= dt
+            if (rescue.sparkleTimer <= 0f) {
+                rescue.sparkleTimer = 0.06f
+                spawnSparkles(
+                    charX + (Random.nextFloat() - 0.5f) * 44f,
+                    charY + CHARACTER_RADIUS + 20f,
+                    if (Random.nextBoolean()) HoneyGold else Color(0xFFD6C2FA),
+                    2
+                )
+            }
+            camera.follow(charX, charY, charVx, charVy, dt)
+
+            if (rescue.progress >= 1f) {
+                cloudRescue = null
+                charX = rescue.targetX
+                charY = rescue.targetY
+                charVx = baseRollSpeed * 0.45f
+                charVy = -70f
+                checkpointX = charX
+                checkpointY = charY
+                hintProgressMaxX = max(hintProgressMaxX, charX)
+                hintAnchorX = charX
+                hintAnchorY = charY
+                lastAutoHintAnchorX = -999f
+                idleHintTimer = 0f
+                squashX = 0.84f
+                squashY = 1.18f
+                soundManager.playBoing()
+                spawnCloudPuff(charX, charY + 12f)
+                spawnSparkles(charX, charY, HoneyGold, 10)
+            }
+            updateParticles(dt)
+            return
+        }
+
+        // Track toddler idle/stuck time (~10s) to offer automatic glowing golden hint!
+        val insideOven = activeStation?.def?.type == StationType.OVEN
+        if (charX > hintProgressMaxX + 90f) {
+            hintProgressMaxX = charX
+            hintAnchorX = charX
+            hintAnchorY = charY
+            idleHintTimer = 0f
+            lastAutoHintAnchorX = -999f
+            if (activeHintTarget != null) clearHint()
+        } else if (activePipe == null && !insideOven) {
+            if (hypot(charX - hintAnchorX, charY - hintAnchorY) < 68f || isWaiting) {
+                idleHintTimer += dt
+                if (idleHintTimer >= 10.0f && activeHintTarget == null && abs(charX - lastAutoHintAnchorX) > 40f) {
+                    activeHintTarget = findNextHintTarget()
+                    hintTriggeredAutomatically = true
+                    lastAutoHintAnchorX = charX
+                    soundManager.playWheelChime()
+                    activeHintTarget?.let { spawnSparkles(it.x, it.y, HoneyGold, 8) }
+                }
+            } else {
+                hintAnchorX = charX
+                hintAnchorY = charY
+                idleHintTimer = 0f
+            }
+        } else {
+            idleHintTimer = 0f
         }
 
         // 1. Inside Pneumatic Vacuum Pipe
@@ -980,7 +1371,7 @@ class GameEngine(
     }
 
     fun handleTap(worldX: Float, worldY: Float) {
-        if (isFinished) return
+        if (isFinished || cloudRescue != null) return
         if (activePipe != null) {
             spawnSparkles(worldX, worldY, HoneyGold, 6); return
         }
@@ -988,6 +1379,7 @@ class GameEngine(
         // 1. Tap active Station (Oven speed-up, Frosting Press lever, Topping Carousel spin!)
         activeStation?.let { st ->
             if (hypot(worldX - st.def.x, worldY - (st.def.topY + 120f)) <= 190f) {
+                notifyPlayerActivity()
                 triggerStationAction(st); return
             }
         }
@@ -997,6 +1389,7 @@ class GameEngine(
             if (worldX in (sp.def.x - 45f)..(sp.def.x + sp.def.width + 45f) &&
                 worldY in (sp.def.y - 110f)..(sp.def.y + 90f)
             ) {
+                notifyPlayerActivity()
                 sp.compressAnim = 1f
                 soundManager.playPlungerLaunch()
                 spawnSparkles(sp.def.x + sp.def.width * 0.5f, sp.def.y, HoneyGold, 12)
@@ -1012,6 +1405,7 @@ class GameEngine(
 
         // 3. Crane drop
         cranes.firstOrNull { it.holdCharacter }?.let { crane ->
+            notifyPlayerActivity()
             crane.holdCharacter = false; crane.grabCooldown = 0.85f
             charVx = crane.direction * 35f; charVy = 40f
             soundManager.playCraneDrop()
@@ -1024,6 +1418,7 @@ class GameEngine(
             if (worldX in (conv.def.x - 24f)..(conv.def.x + conv.def.width + 24f) &&
                 worldY in (conv.def.y - 54f)..(conv.def.y + conv.def.height + 54f)
             ) {
+                notifyPlayerActivity()
                 conv.movingRight = !conv.movingRight
                 conv.flipFlashAnim = 1f
                 soundManager.playConveyorFlip()
@@ -1037,8 +1432,9 @@ class GameEngine(
             if (worldX in (ss.def.pivotX - ss.def.halfLength - 28f)..(ss.def.pivotX + ss.def.halfLength + 28f) &&
                 worldY in (ss.def.pivotY - 90f)..(ss.def.pivotY + 90f)
             ) {
+                notifyPlayerActivity()
                 ss.tiltRight = !ss.tiltRight
-                soundManager.playConveyorFlip()
+                soundManager.playSeesawClack()
                 spawnSparkles(ss.def.pivotX, ss.def.pivotY, HoneyGold, 8)
                 return
             }
@@ -1047,6 +1443,7 @@ class GameEngine(
         // 6. Ferris Wheel happy spin boost!
         for (fw in ferrisWheels) {
             if (hypot(worldX - fw.def.centerX, worldY - fw.def.centerY) <= fw.def.radius + 45f) {
+                notifyPlayerActivity()
                 fw.boostTimer = 1.4f
                 soundManager.playWheelChime()
                 spawnSparkles(fw.def.centerX, fw.def.centerY, HoneyGold, 10)
@@ -1057,6 +1454,7 @@ class GameEngine(
         // 7. Buttons, Gates, Bridges
         for (btn in buttons) {
             if (hypot(worldX - btn.def.centerX, worldY - btn.def.centerY) <= btn.def.radius + 44f) {
+                notifyPlayerActivity()
                 btn.isActive = !btn.isActive; btn.pressAnim = 1f
                 soundManager.playButtonClick()
                 spawnSparkles(btn.def.centerX, btn.def.centerY, HoneyGold, 12)
@@ -1068,6 +1466,7 @@ class GameEngine(
                 worldY in (gate.def.baseY - gate.def.height - 40f)..(gate.def.baseY + 20f)
             ) {
                 buttons.find { it.def.targetId == gate.def.id }?.let { btn ->
+                    notifyPlayerActivity()
                     btn.isActive = !btn.isActive; btn.pressAnim = 1f
                     soundManager.playButtonClick(); return
                 }
@@ -1079,6 +1478,7 @@ class GameEngine(
             if (worldX in (elev.def.x - 34f)..(elev.def.x + elev.def.width + 34f) &&
                 worldY in (elev.def.topY - 60f)..(elev.def.bottomY + 60f)
             ) {
+                notifyPlayerActivity()
                 val goUp = elev.targetProgress < 0.5f
                 elev.targetProgress = if (goUp) 1f else 0f
                 soundManager.playElevator(goingUp = goUp)
@@ -1092,10 +1492,14 @@ class GameEngine(
             if (worldX in (tramp.def.x - 28f)..(tramp.def.x + tramp.def.width + 28f) &&
                 worldY in (tramp.def.y - 64f)..(tramp.def.y + 56f)
             ) {
+                notifyPlayerActivity()
                 tramp.bounceAnim = 1f
-                soundManager.playBoing()
                 if (hypot(charX - (tramp.def.x + tramp.def.width * 0.5f), charY - tramp.def.y) < 155f) {
                     launchFromTrampoline(tramp)
+                } else {
+                    soundManager.playBounce(bounceComboCount)
+                    bounceComboCount = (bounceComboCount + 1).coerceAtMost(3)
+                    bounceComboTimer = 2.4f
                 }
                 return
             }
@@ -1108,6 +1512,7 @@ class GameEngine(
             }
         }
         if (hypot(worldX - charX, worldY - charY) <= CHARACTER_RADIUS * 2.6f && (isGrounded || charVy > -80f)) {
+            notifyPlayerActivity()
             charVy = -455f * (if (level.gravityScale < 0.85f) 0.9f else 1f)
             isGrounded = false; excitedTimer = 0.55f
             squashX = 0.78f; squashY = 1.24f
