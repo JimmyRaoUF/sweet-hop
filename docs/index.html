@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sweet Hop — 3D Clay Bakery Contraption Demo</title>
+  <style>
+    :root {
+      --bg-deep: #24172b;
+      --bg-mid: #3a2342;
+      --walnut: #5a3825;
+      --brass: #d9a74a;
+      --cream: #fff7eb;
+      --plum: #8b5cf6;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 20%, #4b2d59 0%, #24172b 70%, #170e1c 100%);
+      color: var(--cream);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Nunito", sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .page-shell {
+      width: 100%;
+      height: 100%;
+      max-width: 1180px;
+      padding: 14px 18px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    body.embed-mode .page-shell {
+      max-width: none;
+      padding: 0;
+      gap: 0;
+    }
+
+    body.embed-mode .header-bar,
+    body.embed-mode .footer-bar {
+      display: none;
+    }
+
+    .header-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      background: linear-gradient(135deg, #b57bff, #7c3aed);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+      box-shadow: 0 3px 10px rgba(124, 58, 237, 0.4);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+      color: #fff7eb;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: #d8c7e8;
+    }
+
+    .header-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill-link {
+      text-decoration: none;
+      color: #fff7eb;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background 0.18s ease, transform 0.15s ease;
+    }
+
+    .pill-link:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: translateY(-1px);
+    }
+
+    .stage-frame {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .canvas-bezel {
+      position: relative;
+      width: 100%;
+      max-height: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #2b1a33;
+      border: 4px solid #6b442b;
+      box-shadow:
+        0 20px 55px rgba(0, 0, 0, 0.55),
+        inset 0 0 0 2px rgba(217, 167, 74, 0.45);
+    }
+
+    body.embed-mode .canvas-bezel {
+      border-radius: 12px;
+      border-width: 2px;
+      box-shadow: none;
+    }
+
+    canvas#gameCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .footer-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: #cbbad9;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .footer-tip strong {
+      color: #ffe29a;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="header-bar">
+      <div class="brand">
+        <span class="brand-badge">LIVE WEB DEMO</span>
+        <h1>Sweet Hop</h1>
+        <span class="brand-sub">3D Clay Bakery Contraption Game · HTML5 Canvas Port</span>
+      </div>
+      <div class="header-links">
+        <a class="pill-link" href="https://github.com/JimmyRaoUF/sweet-hop" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </header>
+
+    <main class="stage-frame">
+      <div class="canvas-bezel">
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+      </div>
+    </main>
+
+    <footer class="footer-bar">
+      <div class="footer-tip">
+        <strong>How to play:</strong> Pick a pastry &amp; tap <strong>Bake!</strong> · Tap contraptions (ovens, buttons, belts, springs, elevators, cranes, seesaws) to guide your pastry · Tap <strong>💡</strong> anytime for a hint or cloud rescue!
+      </div>
+      <div>5 Levels · Offline · Zero Ads</div>
+    </footer>
+  </div>
+
+  <script>
+    if (new URLSearchParams(window.location.search).get("embed") === "1") {
+      document.body.classList.add("embed-mode");
+    }
+  </script>
+  <script src="levels.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
